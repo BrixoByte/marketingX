@@ -12,6 +12,18 @@ const app = new Hono<{ Bindings: Bindings }>();
 
 app.use("*", cors());
 
+// ---------- auth: every /api/* route (except health) requires a valid Supabase user JWT ----------
+app.use("/api/*", async (c, next) => {
+  if (c.req.path === "/api/health") return next();
+  const auth = c.req.header("authorization") ?? "";
+  const token = auth.startsWith("Bearer ") ? auth.slice(7) : null;
+  if (!token) return c.json({ error: "unauthorized — login required" }, 401);
+  const client = sb(c);
+  const { data, error } = await client.auth.getUser(token);
+  if (error || !data.user) return c.json({ error: "invalid or expired session" }, 401);
+  return next();
+});
+
 function sb(c: { env: Bindings }): SupabaseClient {
   return createClient(c.env.SUPABASE_URL, c.env.SUPABASE_SERVICE_ROLE_KEY);
 }
