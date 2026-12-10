@@ -67,7 +67,7 @@ Output JSON (schema Zod se validate):
 ```json
 {
   "postworthy": true,
-  "type": "bug_story | feature | lesson | poll | demo | skip",
+  "type": "progress | bug_story | feature_shipped | lesson | decision | demo | failure | milestone | question_poll | before_after | resource_drop | skip",
   "facts": ["..."],
   "user_impact": "...",
   "uncertainty": "...",
@@ -93,6 +93,69 @@ Output JSON (schema Zod se validate):
 - Dashboard par: draft, facts, screenshot preview, character count, risk badge.
 - Buttons: Approve, Edit, Reject, Open in X.
 - "Open in X" sirf intent URL banata hai aur new tab mein open karta hai.
+
+### Post type system
+
+Random ya ek hi repeated format ke bajaye typed post formats use karne hain. Types consistency dete hain,
+lekin har type ke andar wording/angle vary karna zaroori hai taake account robotic na lage.
+
+| Type | Purpose | Required facts / asset | Notes |
+|---|---|---|---|
+| `progress` | regular build-in-public update | kya progress hui, kya blocked hai, next step | "Day X" use kar sakte ho, lekin har din exact same structure nahi |
+| `bug_story` | problem → wrong assumption → root cause → fix | bug, impact, root cause, fix | aksar strongest type hota hai kyunke story hoti hai |
+| `feature_shipped` | completed feature announce karna | feature, user benefit, context | sirf changelog nahi; kyun important hai explain karo |
+| `lesson` | generalizable learning | situation, wrong belief, lesson | broad advice se zyada personal experience better hai |
+| `decision` | technical/product tradeoff explain karna | options, chosen decision, reason | audience ko reasoning pasand hoti hai |
+| `demo` | visual proof | screenshot/video almost mandatory | text simple rakho, media hero ho |
+| `failure` | mistake/postmortem share karna | kya break hua, cost/time, lesson | authenticity build karta hai; overdramatize mat karo |
+| `milestone` | measurable progress | metric/number, baseline, meaning | first working pipeline, first user, cost target etc. |
+| `question_poll` | real audience input lena | actual open decision, 2-4 options | engagement farming ke liye fake poll mat chalao |
+| `before_after` | improvement/refactor dikhana | before state, after state, measurable difference | screenshots/metrics ke saath best |
+| `resource_drop` | freebie/lead magnet | resource, audience, benefit, delivery method | neeche dedicated workflow follow karo |
+| `skip` | post-worthy nahi | — | low-quality filler post se better hai skip |
+
+MVP prompting ke liye pehle 5 strong types enough hain: `progress`, `bug_story`, `feature_shipped`, `lesson`, `demo`.
+Baqi types baad mein add hone chahiye. `resource_drop` marketing ke liye important hai is liye iska playbook pehle se defined hai.
+
+Cadence guideline:
+
+- same type back-to-back tabhi jab real event ho
+- week mein mix rakho: progress + bug/feature + lesson/demo
+- `question_poll` occasional rakho
+- `resource_drop` week mein max 1-2 baar; useful resource ho tabhi
+
+### Freebie / `resource_drop` workflow
+
+Decision: forced comments ya unique one-time/device-locked links nahi. Freebie public ho sakta hai, lekin access ke liye
+**landing page par email mandatory** hogi. Ye comment-count hack se zyada durable lead capture hai.
+
+Recommended flow:
+
+1. Main post mein hook + concrete benefit + kis audience ke liye hai.
+2. Link **first reply/comment** mein manually add karo (main post clean rehta hai).
+3. Link landing page par jata hai; resource access ke liye email mandatory hai.
+4. Email capture honest ho: kya milega, kitni emails aayengi, unsubscribe ka option.
+5. Comments access requirement nahi hote. Comments ke liye meaningful question poocho, e.g. "what are you building?" ya "which template would help most?"
+6. Personalized replies manually karo. AI draft suggestions de sakti hai, lekin final edit/send insaan karega.
+7. Fixed daily time block (15-30 min) rakho jismein comments review karke customized replies diye jayen.
+8. Exact same reply repeatedly paste mat karo; repetitive replies spammy lagti hain.
+9. Agar kisi ne sirf keyword/one-word comment kiya ho to har low-effort comment par long personalized reply zaroori nahi.
+10. DM promise default CTA mat banao. Agar kabhi "I'll DM it" likha hi jaye, phir manually deliver karna mandatory hai.
+
+What not to do:
+
+- one-time links per commenter
+- device-valid links
+- forced comment-before-access logic
+- unsolicited auto-DM
+- keyword-search auto-replies
+- browser automation se reply/DM
+
+Tracking:
+
+- per-post UTM-tagged landing page URL use karo; per-user unique URL ki zaroorat nahi.
+- success metrics: profile visits, link clicks, email signups, follows, bookmarks/reposts — sirf comments nahi.
+- future testing variants: direct link vs first-reply link vs small-scale comment-keyword manual replies.
 
 ## 4. Intent link (prefilled composer)
 
@@ -324,6 +387,8 @@ Honest notes:
 - [x] `model_runs` cost logging har call par
 - [ ] Voice profile: 20-30 purane posts collect karke prompt examples banao
 - [ ] Voice tuning: real drafts review karke prompt adjust (2-3 rounds)
+- [ ] Post type templates v1: `progress`, `bug_story`, `feature_shipped`, `lesson`, `demo`
+- [ ] Extended post types: `decision`, `failure`, `milestone`, `question_poll`, `before_after`, `resource_drop`
 
 ### Phase 3: Automation + polish (1 din)
 - [x] Devin CLI hooks — user-level config (`%APPDATA%/devin/config.json`), PostToolUse buffer + Stop flush, all projects auto-capture
@@ -333,6 +398,8 @@ Honest notes:
 - [x] Daily cap 2 posts enforcement — server-side, intent creation par 429
 - [x] Duplicate draft detection — trigram similarity > 0.75 skip in pipeline
 - [x] Safety checklist (section 11) verify — sab pass (see notes below)
+- [ ] `resource_drop` review workflow: first-reply copy block + manual personalized reply suggestions
+- [ ] Freebie landing page: mandatory email capture + UTM-tagged links per post
 
 ### Phase 4: Optional (baad mein)
 - [ ] Analytics layer, feedback learning

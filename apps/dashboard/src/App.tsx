@@ -1,34 +1,21 @@
 import { useEffect, useState } from "react";
-import { BrowserRouter, Routes, Route, NavLink, Navigate, useNavigate, useLocation } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "./lib/supabase";
 import { api } from "./lib/api";
 import { ToastProvider, Button, Skeleton } from "./components/ui";
-import { Inbox, Sparkles, Send, DollarSign, LogOut, Menu as MenuIcon, CircleHelp } from "lucide-react";
+import { LogOut, Menu as MenuIcon, CircleHelp } from "lucide-react";
 import { ShortcutsHelp, useGlobalShortcuts } from "./features/shortcuts";
 import Login from "./routes/Login";
 import Queue from "./routes/Queue";
-import Candidates from "./routes/Candidates";
-import Posts from "./routes/Posts";
-import Costs from "./routes/Costs";
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, staleTime: 10_000 } },
 });
 
-const NAV = [
-  { to: "/", label: "queue", end: true, icon: Inbox },
-  { to: "/candidates", label: "candidates", icon: Sparkles },
-  { to: "/posts", label: "posts", icon: Send },
-  { to: "/costs", label: "costs", icon: DollarSign },
-] as const;
-
 const PAGE_META: Record<string, { title: string; desc: string }> = {
-  "/": { title: "Queue", desc: "review drafts and open them in X" },
-  "/candidates": { title: "Candidates", desc: "post-worthy moments found by the pipeline" },
-  "/posts": { title: "Posts", desc: "everything you opened, scheduled or posted" },
-  "/costs": { title: "Costs", desc: "llm spend against the monthly target" },
+  "/": { title: "Posts", desc: "review drafts and open them in X" },
 };
 
 function useTheme() {
@@ -44,11 +31,6 @@ function useTheme() {
 function SidebarContent({ session, onLogout, closeMenu }: { session: Session; onLogout: () => void; closeMenu?: () => void }) {
   const { theme, apply } = useTheme();
   const { data: cap } = useQuery({ queryKey: ["daily-cap"], queryFn: api.dailyCap, refetchInterval: 30_000 });
-  const { data: queueCount } = useQuery({
-    queryKey: ["drafts-count"],
-    queryFn: async () => (await api.drafts()).length,
-    refetchInterval: 30_000,
-  });
   const capFull = cap ? cap.originals_today >= cap.max : false;
   const capPct = cap ? Math.min(100, (cap.originals_today / cap.max) * 100) : 0;
 
@@ -60,32 +42,7 @@ function SidebarContent({ session, onLogout, closeMenu }: { session: Session; on
         <span className="font-semibold text-[15px] tracking-tight">marketingX</span>
       </div>
 
-      {/* nav */}
-      <nav className="flex-1 px-3 py-4 space-y-0.5" aria-label="main navigation">
-        {NAV.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={"end" in item ? item.end : false}
-            onClick={closeMenu}
-            className={({ isActive }) =>
-              `relative flex items-center gap-2.5 h-10 px-3 rounded-control text-sm ${
-                isActive
-                  ? "bg-accent/10 text-accent-ink font-medium before:absolute before:left-0 before:top-2 before:bottom-2 before:w-0.5 before:bg-accent before:rounded-full"
-                  : "text-muted hover:text-ink hover:bg-hover"
-              }`
-            }
-          >
-            <item.icon aria-hidden="true" size={15} strokeWidth={1.8} className="shrink-0" />
-            {item.label}
-            {item.label === "queue" && (queueCount ?? 0) > 0 && (
-              <span className="ml-auto text-xs px-1.5 py-0.5 rounded-full bg-hover text-muted tabular-nums">
-                {queueCount}
-              </span>
-            )}
-          </NavLink>
-        ))}
-      </nav>
+      <div className="flex-1" />
 
       {/* bottom block */}
       <div className="px-4 pb-4 space-y-4">
@@ -193,9 +150,6 @@ function Shell({ session, onLogout }: { session: Session; onLogout: () => void }
         <main className="flex-1 w-full max-w-[960px] mx-auto p-4 sm:p-6">
           <Routes>
             <Route path="/" element={<Queue />} />
-            <Route path="/candidates" element={<Candidates />} />
-            <Route path="/posts" element={<Posts />} />
-            <Route path="/costs" element={<Costs />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </main>
