@@ -48,8 +48,9 @@ Rules:
 | 3 | Content | 2 variants + optional poll, natural voice | GPT-5 mini via OpenRouter (fallback: Haiku) |
 | 4 | Safety / verify | facts match, secret scan, risk score, quality gate | Deterministic regex scan + Haiku 5.5 |
 | 5 | Review + handoff | queue, image attach, intent link generate, status track | Dashboard (React + Vite, cloud hosted) + Supabase |
+| 6 | Radar / intel (future) | public X research se patterns, competitor moves, pain points aur swipe file nikalna | Read-only intel provider + LLM analysis |
 
-Later (Phase 2+): analytics layer, feedback/learning layer.
+Later (Phase 2+): analytics layer, feedback/learning layer. Radar Phase 5 candidate hai, core MVP ka hissa nahi.
 
 ### Layer details
 
@@ -93,6 +94,36 @@ Output JSON (schema Zod se validate):
 - Dashboard par: draft, facts, screenshot preview, character count, risk badge.
 - Buttons: Approve, Edit, Reject, Open in X.
 - "Open in X" sirf intent URL banata hai aur new tab mein open karta hai.
+
+### Dashboard information architecture
+
+Dashboard do tarah ke pages ka system hoga:
+
+1. **Layout shell (`AppShell`)** — khud ek content page nahi. Ye shared chrome provide karta hai:
+   sidebar, header, auth state, theme toggle, daily cap, keyboard shortcuts aur mobile navigation.
+2. **Internal pages** — ye sab same shell ke `<Outlet />` ke andar render hoti hain. Har page ka apna focused job hota hai.
+
+Top-level routes:
+
+| Route | Page | Purpose |
+|---|---|---|
+| `/` | Overview dashboard | daily posting state, costs, recent activity, quick actions |
+| `/posts` | Posts workspace | drafts review/edit/approve aur Open-in-X flow |
+| `/radar` | Radar home / digest | research intelligence ka daily actionable summary |
+
+Radar nested routes (same `AppShell` ke andar):
+
+| Route | Internal page | Covers |
+|---|---|---|
+| `/radar` | Today / digest | top opportunities, competitor moves, pain-point highlights, suggested angles |
+| `/radar/feed` | Research feed | watched accounts + keyword/query results, save/ignore/analyze actions |
+| `/radar/accounts` | Accounts / watchlist | competitors, creators, audience accounts, per-account movement |
+| `/radar/patterns` | Patterns / insights | proven post patterns, audience pain mining, content gaps, positioning insights |
+| `/radar/swipe` | Swipe file | saved posts with notes, tags, hook/type/CTA analysis |
+
+Important mapping: “Proven post patterns”, “Competitor movement”, aur “Audience pain mining” alag-alag top-level pages nahi hain.
+Ye Radar ke insight categories hain: patterns mostly `/radar/patterns` mein, competitor movement `/radar/accounts` + digest mein,
+aur pain mining `/radar/patterns` + filtered feed mein surface hoti hai. Swipe file ka dedicated page `/radar/swipe` hai.
 
 ### Post type system
 
@@ -157,6 +188,88 @@ Tracking:
 - success metrics: profile visits, link clicks, email signups, follows, bookmarks/reposts — sirf comments nahi.
 - future testing variants: direct link vs first-reply link vs small-scale comment-keyword manual replies.
 
+### Radar / intel (Phase 5 candidate)
+
+Radar ka purpose public X research ko **actionable content intelligence** mein convert karna hai.
+Ye infinite scrolling feed ya competitor-copying tool nahi hona chahiye. Har research item ka end result
+`save`, `ignore`, `insight`, ya `content angle` hona chahiye.
+
+Core inputs:
+
+- watched accounts: competitors, creators, indie hackers, devtool founders, potential customers
+- keyword/query groups: audience pains, competitor complaints, resource posts, build-in-public examples
+- manual pasted post URLs/text (v0 fallback; API se pehle bhi useful)
+
+Core outputs:
+
+1. **Proven post patterns** — kaunse hooks, structures, CTAs aur proof types repeatedly kaam kar rahe hain
+2. **Competitor movement** — launches, pricing/positioning changes, repeated messaging, feature emphasis
+3. **Audience pain mining** — public complaints, feature requests, “looking for”, “alternative to”, pricing/friction posts
+4. **Swipe file** — useful posts saved with notes and structural analysis, copy karne ke liye nahi
+5. **Content angles** — apne real product facts ke saath use karne ke liye ideas; external text verbatim copy nahi
+
+Recommended query groups:
+
+| Group | Example intent |
+|---|---|
+| Pain discovery | “looking for”, “I wish”, “why is it so hard”, niche-specific problems |
+| Competitor friction | competitor name + `pricing`, `bug`, `alternative`, `wish`, `hate` |
+| Resource examples | “free template”, “free checklist”, “prompt pack”, “swipe file” |
+| Build-in-public patterns | `#buildinpublic`, launches, bug stories, milestones, demos |
+
+Feed item actions:
+
+| Action | Meaning |
+|---|---|
+| Save to swipe | inspiration library mein rakho |
+| Ignore | future relevance scoring improve karne ke liye noise mark karo |
+| Analyze structure | hook/type/CTA/proof/reason extract karo |
+| Create angle | apne product context mein possible angle suggest karo |
+| Mark competitor move | launch/pricing/positioning change ke taur par tag karo |
+| Mark pain point | future content/freebie/feature input ke taur par tag karo |
+
+AI analysis output (per relevant post):
+
+```json
+{
+  "topic": "...",
+  "post_type": "progress | bug_story | feature_shipped | lesson | decision | demo | failure | milestone | question_poll | before_after | resource_drop",
+  "hook_type": "curiosity | number | contrarian | pain | result | question",
+  "structure": "...",
+  "cta_type": "link | comment | question | none",
+  "proof_type": "screenshot | metric | demo | testimonial | none",
+  "why_it_worked": "...",
+  "adaptation_angle": "...",
+  "relevance_score": 0.0
+}
+```
+
+Digest design:
+
+- realtime feed mat banao; daily ya twice-daily digest enough hai
+- `/radar` home par sirf top 5-10 actionable items dikhao
+- weekly pattern report: repeated hooks, pain clusters, competitor moves, content gaps
+- noise control: low-relevance items default hide, user `ignore` feedback se scoring improve ho
+
+Hard boundaries:
+
+- sirf public posts/data
+- read-only ingestion; write/action endpoints kabhi nahi
+- auto-like, auto-reply, auto-DM, follow ya engagement automation nahi
+- X cookies/password/2FA kabhi third-party ko nahi
+- main X account ya evasion ke liye separate/fake account use nahi karna
+- protected/private content collect nahi karna
+- keyword monitoring sirf research ke liye; unsolicited outreach ke liye nahi
+- external posts ko verbatim draft mein copy nahi karna; sirf structure/pattern inspiration lena hai
+- provider ko `IntelProvider` interface ke peeche rakho taake manual import, third-party provider ya official API swap ho sakte hain
+
+Rollout order:
+
+1. **Radar v0 — manual swipe file**: paste URL/text, tags, notes, AI structure analysis. Koi external API nahi.
+2. **Radar v1 — read-only ingestion**: 5-10 accounts, 3-5 keyword queries, daily fetch, dedupe, cost cap.
+3. **Radar v2 — AI patterns**: hook/type/CTA extraction, pain clustering, weekly digest.
+4. **Radar v3 — draft integration**: swipe item se `create angle`, lekin actual draft facts apne events/facts se hi aayen.
+
 ## 4. Intent link (prefilled composer)
 
 ```text
@@ -214,6 +327,7 @@ marketingX/
     llm/                    # provider router + prompts
     x-intent/               # intent URL builder (pure)
     safety/                 # secret scan + path filters
+    intel/                  # Phase 5: Radar providers, ingestion, analysis (read-only)
 ```
 
 ## 6. Supabase schema (MVP)
@@ -226,6 +340,18 @@ drafts          id, candidate_id, text, variant, chars_weighted, risk, quality, 
 posts           id, draft_id, intent_url, scheduled_for, x_post_url, status (manual_opened|scheduled|posted|rejected), updated_at
 model_runs      id, stage, model, input_tokens, output_tokens, cost_usd, created_at
 feedback        id, draft_id, action (approve|edit|reject), note, created_at
+```
+
+Radar schema (Phase 5, separate migration):
+
+```text
+intel_sources    id, type (account|keyword|query), value, active, created_at
+intel_items      id, source_id, x_post_id, author_handle, text, url, metrics jsonb, media_type, published_at, fetched_at
+intel_analysis   id, item_id, topic, post_type, hook_type, cta_type, proof_type, relevance_score,
+                 why_it_worked, adaptation_angle, created_at
+swipe_items      id, item_id, note, tags jsonb, created_at
+intel_reports    id, period_start, period_end, summary jsonb, created_at
+intel_fetch_runs id, provider, endpoint, credits, cost_usd, items_returned, created_at
 ```
 
 Notes:
@@ -268,6 +394,7 @@ actual cost check karo aur 1-2 hafte baad adjust karo.
 | X Premium | ~$8/month (web, third-party reported; verify on x.com) | 280 se zyada characters wali long posts chahiye to |
 | Supabase Pro | $25/month (first project) | agar projects pause hona problem ho, ya 500 MB se zyada DB ho |
 | Official X API | pay-per-use (see 7.4) | sirf jab automated publishing chahiye (abhi nahi) |
+| Radar read-only intel provider | ~$1-2/month target cap | sirf Phase 5 mein; manual swipe file se start karna cheaper/default hai |
 
 ### 7.4 Official X API cost (agar future mein chahiye)
 
@@ -290,10 +417,15 @@ Monthly (60 posts = 2/day):
 Note: ye prices third-party pages (opentweet, buzzyx, lobstr) se confirm hue hain, jo official
 pricing page ko quote karte hain. Official console (developer.x.com) par final price check karna.
 
-### 7.5 twitterapi.io (decision: nahi)
+### 7.5 twitterapi.io / third-party intel providers (decision: sirf read-only Radar ke liye)
 
-- Posting ke liye account cookies/proxy chahiye: X rules aur account risk ke against.
-- Read/research ke liye possible, lekin is project ka hissa nahi.
+- Posting/action endpoints (`post`, `like`, `retweet`, `follow`, `DM`, upload, login/proxy workflows) **kabhi use nahi karne**.
+- X cookies, password, 2FA ya main account access kabhi third-party ko nahi dena.
+- Read-only public research Phase 5 Radar ke liye allowed ho sakti hai, lekin pehla version manual swipe file hona chahiye.
+- Provider direct use mat karo; `IntelProvider` interface ke peeche rakho taake manual import, third-party provider ya official X API swap ho sakte hain.
+- Cost cap default **$2/month** rakho; `intel_fetch_runs` mein credits/cost log ho.
+- Rough sizing (current public pricing ke hisaab se, implementation se pehle verify karna): 10 accounts × 10 posts/day plus 5 keyword queries × 20 posts/day ≈ 6,000 posts/month. Agar read cost ~$0.15/1k posts ho to data cost roughly **$0.90/month**, plus request/minimum-charge overhead aur LLM analysis cost.
+- Ingestion realtime nahi hona chahiye: daily fetch, dedupe by `x_post_id`, 5-10 accounts aur 3-5 queries se start.
 
 ## 8. Decision: official API chahiye?
 
@@ -330,6 +462,11 @@ Us waqt bhi `PostPublisher` interface ke peeche `OfficialXApiProvider` add karna
 4. **Phase 4 (optional)**
    - analytics, feedback learning
    - official X API provider (only if needed)
+5. **Phase 5 (future): Radar**
+   - v0 manual swipe file
+   - v1 read-only ingestion (`IntelProvider`, daily fetch, cost cap)
+   - v2 AI pattern extraction + weekly digest
+   - v3 draft integration via `create angle` (facts still apne events se)
 
 ## 11. Safety checklist (har release se pehle)
 
@@ -342,6 +479,8 @@ Us waqt bhi `PostPublisher` interface ke peeche `OfficialXApiProvider` add karna
 - [ ] Daily cap 2 posts enforce hota hai
 - [x] Duplicate draft detection — trigram similarity > 0.75 skip in pipeline on
 - [ ] LLM cost `model_runs` mein record ho raha hai
+- [ ] Agar Radar enabled ho: sirf public read-only ingestion, koi write/action endpoint nahi
+- [ ] Agar Radar enabled ho: provider credits/cost `intel_fetch_runs` mein record ho raha hai
 
 ## 12. Timeline estimate (AI ke saath)
 

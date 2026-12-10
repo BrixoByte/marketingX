@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BrowserRouter, Routes, Route, NavLink, Navigate, useNavigate, useLocation } from "react-router-dom";
+import { BrowserRouter, Routes, Route, NavLink, Navigate, useNavigate } from "react-router-dom";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "./lib/supabase";
@@ -20,10 +20,6 @@ const NAV = [
   { to: "/posts", label: "posts", icon: FileText },
 ] as const;
 
-const PAGE_META: Record<string, { title: string; desc: string }> = {
-  "/": { title: "Dashboard", desc: "your build-in-public activity at a glance" },
-  "/posts": { title: "Posts", desc: "review drafts and open them in X" },
-};
 
 function useTheme() {
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme || "system");
@@ -35,7 +31,7 @@ function useTheme() {
   return { theme, apply };
 }
 
-function SidebarContent({ session, onLogout, closeMenu, collapsed }: { session: Session; onLogout: () => void; closeMenu?: () => void; collapsed?: boolean }) {
+function SidebarContent({ session, onLogout, closeMenu, collapsed, openHelp }: { session: Session; onLogout: () => void; closeMenu?: () => void; collapsed?: boolean; openHelp?: () => void }) {
   const { theme, apply } = useTheme();
   const { data: cap } = useQuery({ queryKey: ["daily-cap"], queryFn: api.dailyCap, refetchInterval: 30_000 });
   const capFull = cap ? cap.originals_today >= cap.max : false;
@@ -92,6 +88,11 @@ function SidebarContent({ session, onLogout, closeMenu, collapsed }: { session: 
         )}
 
         <div className="flex items-center gap-2 text-xs text-muted">
+          {openHelp && (
+            <button onClick={openHelp} aria-label="keyboard shortcuts" title="keyboard shortcuts" className="p-1.5 rounded-control hover:bg-hover text-faint hover:text-ink">
+              <CircleHelp size={14} strokeWidth={1.8} />
+            </button>
+          )}
           {!collapsed && (
             <span className="truncate flex-1" title={session.user.email ?? ""}>
               {session.user.email}
@@ -123,12 +124,10 @@ function SidebarContent({ session, onLogout, closeMenu, collapsed }: { session: 
 
 function Shell({ session, onLogout }: { session: Session; onLogout: () => void }) {
   const navigate = useNavigate();
-  const location = useLocation();
   const [helpOpen, setHelpOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem("sidebar-collapsed") === "1");
   useGlobalShortcuts(navigate, () => setHelpOpen(true));
-  const meta = PAGE_META[location.pathname] ?? PAGE_META["/"];
 
   function toggleCollapsed() {
     setCollapsed((c) => {
@@ -137,13 +136,11 @@ function Shell({ session, onLogout }: { session: Session; onLogout: () => void }
     });
   }
 
-  useEffect(() => setMenuOpen(false), [location.pathname]);
-
   return (
     <div className="min-h-screen">
       {/* fixed sidebar — desktop */}
       <aside className={`hidden md:block fixed inset-y-0 left-0 bg-sidebar border-r border-border z-30 transition-[width] duration-200 ${collapsed ? "w-16" : "w-60"}`}>
-        <SidebarContent session={session} onLogout={onLogout} collapsed={collapsed} />
+        <SidebarContent session={session} onLogout={onLogout} collapsed={collapsed} openHelp={() => setHelpOpen(true)} />
         <button
           onClick={toggleCollapsed}
           aria-label={collapsed ? "expand sidebar" : "collapse sidebar"}
@@ -159,41 +156,23 @@ function Shell({ session, onLogout }: { session: Session; onLogout: () => void }
         <div className="md:hidden fixed inset-0 z-40" role="dialog" aria-modal="true" aria-label="navigation menu">
           <div className="absolute inset-0 bg-black/50" onClick={() => setMenuOpen(false)} />
           <aside className="absolute inset-y-0 left-0 w-60 bg-sidebar border-r border-border">
-            <SidebarContent session={session} onLogout={onLogout} closeMenu={() => setMenuOpen(false)} collapsed={false} />
+            <SidebarContent session={session} onLogout={onLogout} closeMenu={() => setMenuOpen(false)} collapsed={false} openHelp={() => setHelpOpen(true)} />
           </aside>
         </div>
       )}
 
+      {/* mobile menu button — floating, since there is no top bar */}
+      <button
+        className="md:hidden fixed top-3 left-3 z-30 w-9 h-9 rounded-control bg-surface border border-border grid place-items-center text-muted"
+        onClick={() => setMenuOpen(true)}
+        aria-label="open menu"
+      >
+        <MenuIcon size={18} strokeWidth={1.8} />
+      </button>
+
       {/* content */}
       <div className={`flex flex-col min-h-screen transition-[padding] duration-200 ${collapsed ? "md:pl-16" : "md:pl-60"}`}>
-        <header className="border-b border-border px-4 sm:px-6">
-          <div className="max-w-[960px] mx-auto flex items-center gap-3 h-16">
-            <button
-              className="md:hidden p-2 -ml-2 rounded-control text-muted hover:bg-hover"
-              onClick={() => setMenuOpen(true)}
-              aria-label="open menu"
-            >
-              <MenuIcon size={18} strokeWidth={1.8} />
-            </button>
-            <div className="min-w-0">
-              <h1 className="text-xl font-semibold leading-tight">{meta.title}</h1>
-              <p className="text-xs text-muted truncate">{meta.desc}</p>
-            </div>
-            <div className="ml-auto flex items-center gap-1">
-              <Button variant="ghost" onClick={() => window.location.reload()} className="text-sm">
-                refresh
-              </Button>
-              <button
-                onClick={() => setHelpOpen(true)}
-                className="w-8 h-8 rounded-control text-muted hover:bg-hover text-sm"
-                aria-label="keyboard shortcuts"
-                title="keyboard shortcuts (?)"
-              >
-                <CircleHelp size={15} strokeWidth={1.8} className="mx-auto" />
-              </button>
-            </div>
-          </div>
-        </header>
+
         <main className="flex-1 w-full max-w-[960px] mx-auto p-4 sm:p-6">
           <Routes>
             <Route path="/" element={<Dashboard />} />

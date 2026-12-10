@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { weightedCharCount, trigramSimilarity } from "@marketingx/core";
-import { buildIntentUrl } from "@marketingx/x-intent";
 import type { Draft } from "../../lib/api";
-import { Button, StatusDot, Menu, useToast } from "../../components/ui";
+import { Button, StatusDot, useToast } from "../../components/ui";
+import { ExternalLink, Pencil, Copy, XCircle, Check } from "lucide-react";
 
 // explainable risk — reasons come from verifier output + deterministic scan
 export const RISK_REASONS: Record<string, string[]> = {
@@ -109,7 +109,7 @@ export function DraftCard({
         </details>
       )}
 
-      {/* one primary action per card; rest ghost; reject in menu. hidden when not chosen */}
+      {/* one primary action; ghost icon actions; reject visible as danger ghost. hidden when not chosen */}
       {!muted && (
       <div className="flex items-center gap-1 pt-1" onClick={(e) => e.stopPropagation()}>
         {openable ? (
@@ -125,27 +125,43 @@ export function DraftCard({
             }
             onClick={onOpenInX}
           >
-            open in X
+            <span className="inline-flex items-center gap-1.5">
+              <ExternalLink size={13} strokeWidth={2} />
+              open in X
+            </span>
           </Button>
         ) : (
           <Button variant="primary" onClick={onApprove}>
-            approve
+            <span className="inline-flex items-center gap-1.5">
+              <Check size={13} strokeWidth={2} />
+              approve
+            </span>
           </Button>
         )}
-        <Button variant="ghost" onClick={onEdit}>
-          edit
+        <Button variant="ghost" onClick={onEdit} title="edit draft" aria-label="edit draft">
+          <span className="inline-flex items-center gap-1.5">
+            <Pencil size={13} strokeWidth={1.8} />
+            edit
+          </span>
         </Button>
-        <Button variant="ghost" onClick={() => copy(draft.text, "text")}>
-          copy
+        <Button variant="ghost" onClick={() => copy(draft.text, "text")} title="copy text" aria-label="copy text">
+          <span className="inline-flex items-center gap-1.5">
+            <Copy size={13} strokeWidth={1.8} />
+            copy
+          </span>
         </Button>
-        <span className="ml-auto">
-          <Menu
-            items={[
-              { label: "copy intent link", onClick: () => copy(buildIntentUrl({ text: draft.text }) ?? draft.text, "intent link") },
-              { label: "reject", onClick: onReject, danger: true },
-            ]}
-          />
-        </span>
+        <Button
+          variant="ghost"
+          onClick={onReject}
+          title="reject draft"
+          aria-label="reject draft"
+          className="ml-auto text-risk-high hover:bg-risk-high/10"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <XCircle size={13} strokeWidth={1.8} />
+            reject
+          </span>
+        </Button>
       </div>
       )}
     </article>
