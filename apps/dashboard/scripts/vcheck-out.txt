@@ -1,0 +1,18 @@
+saved after-queue-light-desktop
+saved after-queue-dark-desktop
+saved after-editor-dark
+keyboard focus check: focus-ring-visible
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+page.evaluate: TypeError: Cannot read properties of null (reading 'map')
+    at lum (eval at evaluate (:370:30), <anonymous>:3:40)
+    at eval (eval at evaluate (:370:30), <anonymous>:18:14)
+    at UtilityScript.evaluate (<anonymous>:372:16)
+    at UtilityScript.<anonymous> (<anonymous>:1:44)
+    at F:\Developer\Temp\marketingX\apps\dashboard\scripts\visual-check.mjs:63:29 {
+  log: []
+}
+
+Node.js v24.19.0

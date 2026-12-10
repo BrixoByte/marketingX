@@ -1,0 +1,21 @@
+{
+  "name": "@marketingx/api",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@marketingx/core": "*",
+    "@marketingx/x-intent": "*",
+    "hono": "^4.6.0",
+    "@supabase/supabase-js": "^2.47.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0",
+    "wrangler": "^3.90.0",
+    "@cloudflare/workers-types": "^4.20241106.0"
+  }
+}

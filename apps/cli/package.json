@@ -1,0 +1,30 @@
+{
+  "name": "@marketingx/cli",
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "devlog": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@marketingx/core": "*",
+    "@supabase/supabase-js": "^2.47.0",
+    "commander": "^12.1.0",
+    "simple-git": "^3.27.0",
+    "execa": "^9.5.0",
+    "dotenv": "^16.4.0",
+    "@marketingx/llm": "*",
+    "@marketingx/safety": "*",
+    "@anthropic-ai/sdk": "^0.39.0",
+    "openai": "^4.77.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0",
+    "tsx": "^4.19.0",
+    "@types/node": "^24.0.0"
+  }
+}
