@@ -1,65 +1,69 @@
-# marketingX — VS Code / Devin extension
+# marketingX
 
-Captures real dev activity (file activity counts, commits, focus time, your one-line notes)
-in projects you explicitly allow, aggregates it into meaningful "moments", and sends them
-to your marketingX pipeline — where a human (you) reviews drafts before anything reaches X.
+**Build-in-public copilot for developers**
 
-## Privacy model
+Turns your dev progress into X post drafts. You approve every post, nothing is shared without consent.
 
-- **Zero capture until explicit consent.** First run in each workspace shows an in-sidebar
-  consent card: track / never / not now. Dismissing it means nothing is captured.
-- **Never-list is permanent** per project and enforced server-side too (403).
-- File contents are never captured — only redacted paths, counts, languages.
-- `.env`, secrets, keys: even their paths are excluded.
-- Session token lives in the editor's SecretStorage — never settings.json or plain files.
-- The extension never talks to X. No auto-posting, ever.
+## Overview
 
-## Install
+Your best build-in-public content already happens in your editor: a bug finally fixed, a test suite turning green, or a feature taking shape. The problem is finding time to write about it.
 
-```bash
-npm install   # at repo root
-cd apps/ide-extention
-npm run package   # produces marketingx.vsix
-```
+marketingX watches permitted projects for meaningful development moments and turns them into draft posts for X. You review every draft, edit it if needed, and publish it yourself. The extension never posts for you.
 
-Then install the `.vsix` into your editor
-(`Extensions: Install from VSIX…` or `devin-desktop --install-extension marketingx.vsix`).
+## Features
 
-## Develop
+- **Consent-first tracking.** Tracking stays off in every project until you explicitly allow it.
+- **Persistent "Never track" choice.** Exclude client, work, or private projects with one decision.
+- **Privacy by default.** File contents are never captured. Only redacted paths, counts, languages, and activity metadata are used.
+- **Automatic secret protection.** `.env` files, keys, and secret-like paths are excluded before anything leaves your editor.
+- **Secure sign-in.** Your session stays in VS Code's secure storage, not in settings or plain-text files.
+- **Human-in-the-loop publishing.** The extension never posts to X, and every draft requires your review and manual action.
 
-- `npm run build` — bundle extension host + webview client
-- `npx vitest run` — unit tests (protocol, consent machine, note counter)
-- F5 with the included launch config for a dev host
+## Your data, your control
 
-## Architecture
+- Nothing is captured until you allow a project.
+- You can pause or stop tracking at any time from the sidebar.
+- `.env` files, secrets, keys, and sensitive paths are excluded by default.
+- Projects you mark **Never track** remain untracked until you explicitly change their permission.
+- Optional milestone screenshots include a short cancel window before upload. You can turn them off in settings.
+- Sign out to remove your session from this editor.
 
-```
-src/
-  extension.ts        wiring only
-  auth.ts             supabase session in SecretStorage
-  permissions.ts      per-project consent state (server-synced)
-  tracker.ts          file activity + focus time signals
-  gitwatch.ts         commit detection via vscode.git api
-  moments.ts          aggregation + significance rules + offline queue
-  sidebar/view.ts     WebviewView provider, CSP, message handling
-  sidebar/client.ts   webview app (vanilla ts, bundled to media/sidebar.js)
-  ui/protocol.ts      typed host<->webview messages + validators (pure)
-  ui/consentMachine.ts  consent transitions (pure)
-  ui/noteCounter.ts   280-char counter logic (pure)
-media/sidebar.css     design tokens — dark first, light via body.vscode-light
-```
+## How to use
+
+1. Install marketingX from the Marketplace.
+2. Select the marketingX icon in the Activity Bar and sign in with your marketingX account email and password.
+3. Open a project and choose **Track project** when asked. You can also choose **Not now** or **Never track**.
+4. Use **Write note** to add context yourself, or let marketingX find moments as you work. Review drafts in the dashboard.
+
+## Requirements
+
+- VS Code 1.96.0 or newer
+- A marketingX account
+- An internet connection for sign-in, sync, and draft generation
 
 ## Known limitations
 
-- **Login is magic-link OTP** — no password is ever typed into or stored by the extension.
-  Supabase emails a 6-digit code; the user pastes it into the centered input.
-  Requires the Supabase magic-link email template to include the `{{ .Token }}` code
-  (default templates do).
-- **Popups (login, note, consent) use the editor's own centered palette surface**
-  (QuickPick/InputBox) — the same surface as the command palette, keyboard-native
-  with focus trapping for free. The sidebar itself never renders forms.
-- **"Open dashboard" shows the editor's built-in trusted-domain confirmation once** —
-  that prompt belongs to the editor's security model and intentionally cannot be restyled
-  or bypassed. After trusting the domain once it stops asking.
-- Consent lives in the sidebar; if the sidebar is collapsed the activity-bar badge (1)
-  signals that input is needed.
+- Sign-in uses your account email and password. The password is sent directly to the authentication service and is never stored by the extension.
+- The first time you open the dashboard, VS Code asks you to confirm the link. This editor security step cannot be disabled by the extension.
+- Sign-in, note, and consent prompts use VS Code's command-palette style and follow your editor theme.
+- Automatic screenshots are currently available on Windows only. You can turn them off in settings.
+
+## Support
+
+- Open the [marketingX dashboard](https://marketingx.pages.dev) for account and product access.
+- Report extension issues on [GitHub](https://github.com/BrixoByte/marketingX/issues).
+
+## Changelog
+
+### 0.5.1
+
+- Polished the review inbox layout and screenshot controls.
+- Simplified the capture status card.
+- Added per-project extension status in the dashboard.
+
+### 0.5.0
+
+- Added a review inbox for approving, rejecting, refining, and snoozing drafts.
+- Added screenshot review with approve, reject, and undo actions.
+- Added draft refinement and regeneration controls.
+- Added quiet hours and configurable review shortcuts.

@@ -57,40 +57,37 @@ function ExtensionIndicator({
   const tracked = projects.filter((p) => p.status === "tracked" || p.status === "paused");
   if (tracked.length === 0) return null;
 
-  // freshest signal across tracked projects
-  const times = tracked.map((p) => (p.last_event_at ? new Date(p.last_event_at).getTime() : 0));
-  const latest = Math.max(...times);
-  const ageMin = latest > 0 ? (Date.now() - latest) / 60_000 : Infinity;
-  const connected = ageMin < 30; // a focus block closes at most every 25 min
-  const warm = !connected && ageMin < 60 * 24;
+  // binary per-project state: an event within 30 min means the local extension is live
+  // (a focus block closes at most every 25 min). anything older = not connected.
+  const isLive = (p: (typeof tracked)[number]) =>
+    p.last_event_at !== null && Date.now() - new Date(p.last_event_at).getTime() < 30 * 60_000;
+  const live = tracked.filter(isLive);
 
-  const dot = connected ? "bg-risk-low" : warm ? "bg-risk-med" : "bg-faint";
-  const names = tracked.map((p) => p.project).join(", ");
-  const lastSeen = latest > 0 ? new Date(latest).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "never";
-  const tip = connected
-    ? `extension connected — ${names} (last moment ${lastSeen})`
-    : `extension quiet — ${names} (last event ${lastSeen}). moments sync when a focus block closes.`;
+  if (collapsed) {
+    return (
+      <div className="flex justify-center" title={live.length > 0 ? `extension connected — ${live.map((p) => p.project).join(", ")}` : "extension not connected"}>
+        <span className={`w-2 h-2 rounded-full shrink-0 ${live.length > 0 ? "bg-risk-low animate-pulse" : "bg-risk-high"}`} aria-hidden="true" />
+      </div>
+    );
+  }
+
+  if (live.length === 0) {
+    return (
+      <div className="flex items-center gap-2 text-xs" title="extension not connected — koi project se 30+ min mein koi moment nahi aaya">
+        <span className="w-2 h-2 rounded-full shrink-0 bg-risk-high" aria-hidden="true" />
+        <span className="text-risk-high">not connected</span>
+      </div>
+    );
+  }
 
   return (
-    <div className={`text-xs space-y-1 ${collapsed ? "flex justify-center" : ""}`} title={tip}>
-      <div className="flex items-center gap-2">
-        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dot}`} aria-hidden="true" />
-        {!collapsed && (
-          <span className={connected ? "text-risk-low" : "text-faint"}>
-            {connected ? "extension connected" : "extension quiet"}
-          </span>
-        )}
-      </div>
-      {!collapsed && (
-        <div className="pl-3.5 space-y-0.5">
-          {tracked.map((p) => (
-            <div key={p.project} className="text-faint truncate flex items-center gap-1.5" title={`${p.project} — ${p.status}${p.last_event_at ? ` — last event ${new Date(p.last_event_at).toLocaleString()}` : " — no events yet"}`}>
-              <span className={`w-1 h-1 rounded-full shrink-0 ${p.status === "tracked" ? "bg-risk-low" : "bg-risk-med"}`} aria-hidden="true" />
-              {p.project}
-            </div>
-          ))}
+    <div className="space-y-1">
+      {live.map((p) => (
+        <div key={p.project} className="flex items-center gap-2 text-xs" title={`extension connected — last event ${p.last_event_at ? new Date(p.last_event_at).toLocaleTimeString() : ""}`}>
+          <span className="w-2 h-2 rounded-full shrink-0 bg-risk-low animate-pulse" aria-hidden="true" />
+          <span className="text-muted truncate">{p.project}</span>
         </div>
-      )}
+      ))}
     </div>
   );
 }

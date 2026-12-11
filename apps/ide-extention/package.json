@@ -1,11 +1,26 @@
 {
   "name": "marketingx",
-  "displayName": "marketingX â€” build-in-public copilot",
-  "description": "Tracks real dev activity in permitted projects and turns it into authentic X post drafts. Nothing is captured until you explicitly allow a project.",
+  "displayName": "marketingX",
+  "description": "Turns your dev progress into X post drafts. You approve every post, nothing is shared without consent.",
   "version": "0.5.1",
   "publisher": "marketingx",
   "private": true,
   "license": "MIT",
+  "keywords": [
+    "build-in-public",
+    "developer productivity",
+    "x",
+    "twitter",
+    "content creation"
+  ],
+  "homepage": "https://marketingx.pages.dev",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/BrixoByte/marketingX.git"
+  },
+  "bugs": {
+    "url": "https://github.com/BrixoByte/marketingX/issues"
+  },
   "engines": {
     "vscode": "^1.96.0"
   },
@@ -30,7 +45,7 @@
       "marketingx": [
         {
           "id": "marketingx.panel",
-          "name": "Capture",
+          "name": "Review inbox",
           "type": "webview"
         }
       ]
@@ -38,7 +53,7 @@
     "commands": [
       {
         "command": "marketingx.focus",
-        "title": "marketingX: Open Capture Panel"
+        "title": "marketingX: Open Review Inbox"
       },
       {
         "command": "marketingx.connect",
@@ -81,12 +96,12 @@
         "marketingx.supabaseAnonKey": {
           "type": "string",
           "default": "sb_publishable_Jj481R8lwPxlwol45gM6UQ_ZFRfFUle",
-          "description": "Supabase publishable (anon) key â€” safe for client use"
+          "description": "Supabase publishable (anon) key - safe for client use"
         },
         "marketingx.focusBlockMinutes": {
           "type": "number",
           "default": 25,
-          "description": "Focus block length in minutes â€” moments are aggregated per block"
+          "description": "Focus block length in minutes - moments are aggregated per block"
         },
         "marketingx.autoScreenshots": {
           "type": "boolean",
@@ -121,7 +136,7 @@
         "marketingx.quietHoursStart": {
           "type": "number",
           "default": -1,
-          "description": "quiet hours start (0-23) — no draft-ready notifications. -1 disables"
+          "description": "quiet hours start (0-23) - no draft-ready notifications. -1 disables"
         },
         "marketingx.quietHoursEnd": {
           "type": "number",
