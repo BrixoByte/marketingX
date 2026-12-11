@@ -108,6 +108,8 @@ app.post("/api/drafts/:id/approve", async (c) => {
   const id = c.req.param("id");
   const { data: draft } = await client.from("drafts").select("status").eq("id", id).single();
   if (!draft) return err(c, "draft not found", 404);
+  // idempotent — approving an already-ready draft is a no-op, not an error
+  if (draft.status === "ready") return c.json({ ok: true, status: "ready" });
   if (!canTransition(draft.status, "ready")) {
     return err(c, `cannot approve from status ${draft.status}`, 409);
   }

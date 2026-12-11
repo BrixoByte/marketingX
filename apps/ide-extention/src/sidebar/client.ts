@@ -15,6 +15,7 @@ const refineOpenFor = new Map<string, "fact_context" | "style_angle">(); // draf
 let triageMode = false;
 let triageIndex = 0;
 let shotsOpen = true;
+let inboxOpen = true;
 
 // snooze is client-side: hide a draft for 20h (workspace-local, intentional)
 const SNOOZE_KEY = "mx.snoozed";
@@ -155,7 +156,7 @@ function draftCard(g: DraftGroup, opts: { triage: boolean }): string {
   // posting happens from the dashboard — no open-in-X here.
   html += `<div class="mx-draft-actions">`;
   if (ready) {
-    html += `<span class="mx-ready-note" title="approved — dashboard queue mein hai, wahan se post karo">ready ✓</span>`;
+    html += `<button class="mx-act ok done mx-approve" data-draft="${d.id}" title="approved — dashboard queue mein hai, wahan se post karo" aria-label="approved">${ICON_CHECK}</button>`;
   } else {
     html += `<button class="mx-act ok mx-approve" data-draft="${d.id}" title="approve — dashboard queue mein chala jayega (${esc(state?.keys.approve ?? "a")})" aria-label="approve">${ICON_CHECK}</button>`;
   }
@@ -180,7 +181,9 @@ function inboxSection(): string {
     ${inbox ? `<span class="mx-count">${gs.length}</span>` : ""}
     <button class="mx-iconbtn mx-triage-toggle ${triageMode ? "active" : ""}" title="triage mode — one card at a time" aria-label="triage mode">▸</button>
     <button class="mx-iconbtn mx-refresh" title="refresh inbox" aria-label="refresh">⟳</button>
+    <button class="mx-iconbtn mx-inbox-toggle" aria-label="toggle review inbox">${inboxOpen ? "▾" : "▸"}</button>
   </div>`;
+  if (!inboxOpen) return html;
 
   if (state.inboxError) {
     html += `<div class="mx-empty">inbox ${esc(state.inboxError)} — will retry</div>`;
@@ -352,6 +355,10 @@ function bind(_s: Snapshot) {
   });
   document.querySelector(".mx-shots-toggle")?.addEventListener("click", () => {
     shotsOpen = !shotsOpen;
+    render();
+  });
+  document.querySelector(".mx-inbox-toggle")?.addEventListener("click", () => {
+    inboxOpen = !inboxOpen;
     render();
   });
 

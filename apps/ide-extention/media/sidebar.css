@@ -669,3 +669,10 @@ body {
   color: var(--vscode-testing-iconPassed);
   padding: 4px 6px;
 }
+
+/* approved state — approve button stays visible but clearly done */
+.mx-act.done {
+  background: rgba(63, 185, 80, 0.25);
+  border-color: rgba(63, 185, 80, 0.6);
+  color: #3fb950;
+}
