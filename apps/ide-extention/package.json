@@ -2,7 +2,7 @@
   "name": "marketingx",
   "displayName": "marketingX",
   "description": "Turns your dev progress into X post drafts. You approve every post, nothing is shared without consent.",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "publisher": "marketingx",
   "private": true,
   "license": "MIT",

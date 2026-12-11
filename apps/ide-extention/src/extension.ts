@@ -779,6 +779,12 @@ export async function activate(context: vscode.ExtensionContext) {
       setTimeout(() => void runConsent(), 3000); // let the editor settle first
     }
     sendHeartbeat();
+    // screenshot consent re-sync — if the server missed it (migration timing, offline at consent),
+    // enforcement would silently reject captures. startup is the reliable retry point.
+    if (shotModeAsked()) {
+      const m = getShotMode();
+      if (m) syncShotModeToServer(m);
+    }
     void refreshInbox(false);
   }
   refreshUi();
