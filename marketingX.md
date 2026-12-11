@@ -23,7 +23,7 @@ suspension of your account" tak le ja sakti hai, aur account ki zimmedari accoun
 ## 2. Final workflow
 
 ```text
-Capture (CLI / git hook / screenshot hotkey / note)
+Capture (CLI / git hook / automatic screenshot candidates / manual hotkey / note)
    -> Supabase: events + assets
    -> LLM pipeline (extract -> draft -> verify)
    -> Supabase: drafts (status: needs_review | rejected | ready)
@@ -577,6 +577,20 @@ Lifecycle notes:
 - deleted asset binaries ko gallery/audit mein render nahi karna; metadata minimal retention ho sakti hai.
 - `refinement_requests` user ke missing angle/context ko preserve karta hai taake regenerate same instructions ke saath ho.
 
+Screenshot automation fields (v9 migration):
+
+```text
+tracked_projects + screenshot_mode text default 'off' -- off|candidate_review|auto_upload
+assets           + capture_trigger text null, capture_mode text null,
+                   consent_mode text null, paired_asset_id uuid null,
+                   visual_hash text null
+```
+
+Notes:
+- screenshot consent project-level hai; activity tracking consent reuse nahi hoti.
+- `.marketingxignore` contents upload nahi hote; server ko sirf upload eligibility ka result milta hai.
+- `visual_hash` duplicate detection/dedupe ke liye hai; raw screenshot analysis nahi.
+
 Radar schema (Phase 5, separate migration):
 
 ```text
@@ -745,19 +759,152 @@ Raw signals directly events nahi bante — pehle ek **session aggregator** local
 4. Sirf significant moments hi event banke API ko jate hain — noise filter ho jata hai pipeline se pehle
 5. Har significant moment ke saath extension ek **optional one-line micro-prompt** dikha sakta hai (notification, non-blocking): "kya tricky tha?" — user ek line likhe to wo `user_note` event ke saath merge ho jata hai. Ye generic `write note` box nahi hai; moment-specific context capture hai aur skip karna normal hai.
 
-### Screenshot capture — automatic + manual
+### Screenshot capture — automatic candidates + privacy-first automation
 
-Auto capture sirf in triggers par (configurable, default ON):
-- tests green hone par terminal/editor state ka screenshot
-- deploy success par
-- error spike ke baad resolve hone par (before/after pair ban sakta hai — `before_after` post type!)
-- manual hotkey (`Ctrl+Alt+S`) — anytime
+Goal: user ko manually `Ctrl+Alt+S` yaad rakhna na pare. Extension meaningful moments par **raw screenshot candidates** capture kare jo baad mein visual proof ban sakte hain. Raw capture ka matlab post-ready asset nahi — har image pehle privacy, quality aur human review se guzregi.
 
-Privacy pipeline (screenshot par pehle, upload se pehle):
-1. **Client-side pre-scan**: image save hone se pehle editor mein visible `.env`, secret keys tab open hain to warning/skip
-2. User ko 5-second preview toast: "captured — click to cancel" (undo window)
-3. Upload hone par existing vision QA chalti hai (secrets readable?) — double protection
-4. Sensitive project (never-list) ho to auto-capture completely disabled
+Important correction: current v3 behavior (primary screen capture + 5-second cancel + upload) transitional hai. Expanded automatic triggers ke saath ye behavior enough nahi, kyunke full screen mein notifications, browser, personal apps ya unrelated private content aa sakta hai. v9 mein privacy model upgrade karna required hai.
+
+#### Screenshot consent modes
+
+Activity tracking consent aur screenshot consent alag honi chahiye. `track project` ka matlab automatic screenshots nahi.
+
+| Mode | Behavior | Recommended use |
+|---|---|---|
+| `off` | koi automatic screenshot nahi; manual hotkey bhi user confirmation ke saath | private/client projects |
+| `candidate_review` | trigger par screenshot locally capture ho, user explicit approve kare tabhi upload ho | default safe mode |
+| `auto_upload` | trigger par editor-scoped screenshot upload ho sakta hai, lekin sirf strict privacy gates pass hon to | trusted personal projects only |
+
+Rules:
+
+- default `off`; first milestone par user se separate screenshot permission mango.
+- `candidate_review` recommended default after opt-in.
+- `auto_upload` sirf editor/window-scoped capture ke saath allow ho.
+- full-screen fallback kabhi auto-upload na ho; us par explicit approve required hai.
+- screenshot consent per-project store ho aur sidebar mein visible ho.
+- existing `marketingx.autoScreenshots` boolean deprecated hogi. Migration safe side par: `true -> candidate_review`, `false -> off`; existing users ko kabhi silently `auto_upload` mat do.
+
+`candidate_review` local cache rules:
+
+- candidates workspace folder mein kabhi save na hon; extension-private temp storage use ho
+- upload/reject ke baad local copy delete ho
+- unreviewed candidates max 24 hours ke baad cleanup ho
+- local candidate files cloud sync/backup location mein nahi hone chahiye
+- cache privacy guarantee nahi hai; is liye sensitive gates capture se pehle strict hain
+
+Candidate approval semantics:
+
+- candidate approval ka matlab upload permission + asset use approval dono ho; user ko same image par duplicate approve UI nahi dikhana
+- server upload ke waqt `candidate_approved=true` accept kar sakta hai, lekin image tab bhi vision QA pass kiye baghair render nahi hogi
+- `auto_upload` mode mein captured assets `pending_review` rahenge kyunke user ne actual image abhi review nahi ki
+- local candidate discard ho to kuch upload nahi hota; server par koi metadata ya image trace nahi banti
+
+#### Automatic trigger taxonomy
+
+| Trigger group | Examples | Capture purpose |
+|---|---|---|
+| `success_result` | tests green, build pass after failure, deploy success, preview/server ready | result/proof shot |
+| `bug_context` | first error spike, failing tests, exception/stack trace visible, debugger breakpoint hit | before/context shot for bug_story |
+| `resolution` | error count zero, red-to-green transition, fixed terminal output | after shot; before ke saath pair |
+| `complex_struggle` | repeated failed tests, 90+ min same file/error cluster, difficult debugging session | honest struggle evidence — only at transition/end, random mid-work capture nahi |
+| `visual_progress` | UI preview/webview visible after meaningful implementation, before/after visual state | demo/before_after proof |
+| `manual` | user hotkey | fallback whenever user knows visual proof important hai |
+
+Trigger quality rules:
+
+- capture trigger ke 1-2 seconds baad ho taake terminal/UI final state render ho.
+- error state capture ho aur baad mein resolution aaye to `before_after` asset pair suggest ho.
+- har meaningful edit par screenshot nahi; sirf transition/result/complexity signals par.
+- continuous recording, timed screenshots ya random interval capture kabhi nahi.
+
+#### Capture eligibility gates
+
+Auto capture tabhi ho jab sab conditions pass hon:
+
+1. current project `tracked` ho
+2. screenshot consent `candidate_review` ya `auto_upload` ho
+3. VS Code/workspace window foreground ho
+4. user last ~2 minutes mein active ho; locked/idle machine par skip
+5. sensitive consent/login/privacy prompt active na ho
+6. visible editors, terminal titles aur active file paths `.marketingxignore` + built-in denylist pass karen
+7. editor/window-scoped capture available ho; agar sirf full-screen possible ho to candidate approval mandatory ho
+
+Agar koi check uncertain ho to **fail closed**: capture skip, silent log/count only. Privacy convenience se pehle hai.
+
+#### `.marketingxignore` — project-local privacy rules
+
+Dedicated file ka naam `.marketingxignore` hona chahiye, generic `.ignore` nahi, taake other tools ke ignore files se conflict na ho. Ye project root mein hota hai aur gitignore-style patterns use karta hai.
+
+Example:
+
+```gitignore
+.env
+.env.*
+secrets/**
+**/private/**
+**/*.pem
+**/*.key
+**/id_rsa
+**/credentials*
+```
+
+Rules:
+
+- extension file ko locally read/watch karta hai; contents kabhi upload nahi hote.
+- built-in sensitive patterns hamesha apply hote hain, chahe user file na bhi banaye.
+- built-in protections ko user negate/override nahi kar sakta.
+- `.marketingxignore` parse/read fail ho jaye to auto capture fail closed ho.
+- visible editor path match kare to capture skip.
+- terminal title/cwd best-effort check ho; uncertain case skip.
+- file ka purpose sirf screenshot/privacy filtering hai; normal file activity metadata filtering bhi same rules use kar sakti hai.
+
+#### Capture pipeline
+
+```text
+meaningful trigger detected
+  -> consent + foreground/activity gates
+  -> .marketingxignore + built-in secret path checks
+  -> editor/window-scoped capture preferred
+  -> local perceptual hash duplicate check
+  -> candidate_review approval ya auto_upload eligibility
+  -> upload /api/assets with trigger metadata
+  -> server vision QA + signed-url display gate
+  -> approve/reject lifecycle in extension/dashboard
+```
+
+Upload payload metadata:
+
+```json
+{
+  "capture_trigger": "tests_green | error_spike | errors_fixed | deploy_success | debug_session | visual_progress | manual",
+  "capture_mode": "editor_window | full_screen_fallback",
+  "consent_mode": "candidate_review | auto_upload",
+  "trigger_event_id": "...",
+  "paired_asset_id": null,
+  "candidate_approved": false
+}
+```
+
+#### Quality, dedupe aur cost controls
+
+- per-trigger cooldown default 30 minutes
+- global auto-capture budget default max 5 candidates/day/project (user configurable)
+- same screen/visual hash repeat ho to skip
+- blank, tiny, unreadable ya unchanged screenshot upload se pehle local discard ho sakta hai
+- before/after pairs ko priority do; random single screenshots se zyada valuable hain
+- auto screenshots ka purpose evidence collect karna hai, quantity nahi
+
+#### v9 implementation phases
+
+1. **v9a privacy engine**: `.marketingxignore` parser + built-in denylist + visible editor/path matching + fail-closed tests
+2. **v9b consent model**: per-project screenshot mode (`off|candidate_review|auto_upload`), sidebar status, settings, first-use prompt
+3. **v9c context gates**: VS Code foreground detection, idle/activity check, sensitive prompt suppression
+4. **v9d capture scope spike**: Windows par editor/window-scoped capture investigate/implement; full-screen fallback ko auto-upload se block
+5. **v9e trigger expansion**: success, bug context, resolution, complex struggle, visual progress triggers
+6. **v9f candidate queue**: locally reviewable screenshot candidates, explicit approve-upload flow, discard/cleanup behavior
+7. **v9f dedupe/pairs**: perceptual hash, cooldowns, capture budgets, before/after pairing metadata
+
+Manual hotkey (`Ctrl+Alt+S`) hamesha fallback rahega, lekin primary UX automatic high-quality candidates hona chahiye.
 
 ### Data flow
 
@@ -910,16 +1057,20 @@ Screenshot review extension aur dashboard dono mein same state share karta hai. 
 Lifecycle:
 
 ```text
-captured -> scan_pending -> needs_review -> approved | rejected
+local_candidate (not uploaded) -> approved_for_upload -> scan_pending -> approved
+manual confirmed upload -> scan_pending -> approved
+unreviewed auto_upload -> scan_pending -> needs_review -> approved | rejected
 rejected -> deletion_pending -> deleted
 ```
 
 Rules:
 
+- `local_candidate` sirf extension-private temporary cache mein hota hai; approve/delete se pehle server par kuch upload nahi hota.
+- `candidate_approved=true` asset ko final `approved` status mil sakta hai, lekin vision QA complete/secret-safe hone tak render blocked rahega.
 - `scan_pending` ya secret-risk flagged image ko extension/dashboard render nahi karna; placeholder dikhao.
 - `approved` asset gallery mein visible aur drafts mein attachable hai.
 - `rejected` asset immediately gallery/draft options se hide ho.
-- accidental rejection se bachne ke liye default 24-hour undo window recommended hai; uske baad binary permanent delete. User settings mein immediate delete allowed ho sakta hai.
+- accidental rejection se bachne ke liye default 24-hour undo window hai; uske baad binary permanent delete. Immediate-delete setting future optional hai, current v7 mein skipped hai.
 - dashboard ya extension — action kahin se bhi ho, dono jagah same status reflect ho.
 - asset approval ka matlab post publish approval nahi; ye sirf image use permission hai.
 
@@ -929,8 +1080,12 @@ Privacy guardrail: screenshots ko review ke liye dikhana zaroori hai, lekin raw 
 
 - File contents kabhi nahi — sirf paths (redacted), counts, languages
 - Password managers, `.env` files, `**/secrets/**` — path tak capture nahi hota
+- `.marketingxignore` ya built-in denylist se match hone wale visible paths/screens kabhi capture nahi hote
 - Never-listed projects mein extension bilkul dead hai
-- Koi continuous screen recording nahi — screenshots sirf milestone triggers par
+- Screenshot consent ke baghair automatic screenshot nahi; activity tracking consent screenshot consent nahi hoti
+- VS Code foreground na ho, user idle ho, machine locked ho, ya sensitive prompt active ho to auto screenshot nahi
+- Full-screen fallback kabhi auto-upload nahi hoga; explicit user approval required hai
+- Koi continuous screen recording, timed capture ya random interval screenshot nahi — sirf meaningful triggers
 - Terminal ka full scrollback kabhi nahi — sirf command metadata
 
 ### devlog CLI ka naya role
@@ -952,6 +1107,15 @@ Existing capture backend:
 - `events.payload` shape: `{kind: "moment", moment_type, signals, duration_min, project}`
 - Allowlist/neverlist user-settings table: `tracked_projects (user_id, project, status, created_at)`
 - Extension auth: existing Supabase JWT — `/api/*` auth middleware already enforce hai
+
+Screenshot automation backend additions (v9):
+
+- `tracked_projects.screenshot_mode` server-side consent store: `off|candidate_review|auto_upload`
+- `POST /api/assets` optional metadata accept kare: `capture_trigger`, `capture_mode`, `consent_mode`, `trigger_event_id`, `paired_asset_id`, `visual_hash`, `candidate_approved`
+- server `screenshot_mode=off` projects ke non-manual asset uploads reject kare; manual hotkey upload sirf `capture_trigger=manual` + explicit approval ke saath accept ho
+- `full_screen_fallback` uploads sirf `candidate_approved=true` ke saath accept hon; automatic full-screen upload server par bhi blocked ho
+- `.marketingxignore` server par kabhi upload/read nahi hota; privacy filtering client-side hoti hai, server sirf final defense vision QA hai
+- asset row mein pairing/dedupe metadata store ho taake gallery before/after suggestions de sake
 
 Review inbox backend additions:
 
@@ -992,6 +1156,7 @@ Refinement pipeline contract:
 7. **v6 refinement loop**: contextual refine input, `fact_context`/`style_angle`, regenerate flow, correction feedback
 8. **v7 asset review**: quick screenshots, approve/reject shared state, deletion lifecycle, use-in-draft
 9. **v8 realtime/polish**: Supabase Realtime ya SSE, smart notifications, quiet hours, keyboard shortcuts, empty-state coaching
+10. **v9 autonomous screenshots**: screenshot consent modes, `.marketingxignore`, editor-scoped capture, expanded triggers, candidate queue, dedupe/before-after pairing
 
 Publish strategy: pehle private use (VSIX sideload), stable hone par marketplace. Extension host: `apps/vscode-ext` monorepo mein (TypeScript, esbuild bundle).
 
@@ -1012,6 +1177,7 @@ Publish strategy: pehle private use (VSIX sideload), stable hone par marketplace
    - end-of-day summary (3-5 candidates)
    - Gallery v1 (browse/filter assets, related event/draft links)
    - VS Code extension capture stabilization + lightweight review inbox
+   - v9 autonomous screenshot privacy/consent hardening (`.marketingxignore`, editor-scoped capture, expanded triggers)
 4. **Phase 4 (optional)**
    - Performance v0: manual metrics entry ya analytics screenshot import
    - voice/memory + feedback learning
@@ -1035,6 +1201,10 @@ Publish strategy: pehle private use (VSIX sideload), stable hone par marketplace
 - [x] Service role key sirf server side — dashboard anon+JWT use karta hai, service role worker/.dev.vars only
 - [x] Raw repo ya terminal history cloud nahi — extension sirf redacted relative paths + counts bhejti hai, contents kabhi nahi
 - [~] Screenshots: secrets-visible editor open ho to capture skip + 5s cancel window + vision secret-scan + gallery display gate — pixel-level pre-upload redaction architecturally possible nahi (OCR chahiye hota), accepted risk documented
+- [x] v9 screenshot consent separation — activity consent ≠ screenshot consent; per-project mode server-enforced (shotConsent.ts)
+- [x] v9 `.marketingxignore` privacy engine — built-in denylist non-overridable + project rules, fail-closed, contents local-only
+- [x] v9 capture scope safety — window-scoped capture verified; fullscreen auto-upload blocked server+client
+- [x] v9 context gates — foreground/activity/prompt gates implemented; uncertain = fail-closed skip
 - [x] Intent link sirf user ke "Open in X" click par khulta hai — useEffect chain verified, popup-block fallback clipboard
 - [x] Koi X cookies/password/2FA system mein nahi — design-level absence, intent links only
 - [x] Category-aware cap enforcement — hard cap sirf `build_in_public` originals (2/day, format original/thread), baqi categories soft warnings — migration 0012 RUN PENDING
@@ -1055,6 +1225,7 @@ Publish strategy: pehle private use (VSIX sideload), stable hone par marketplace
 | Phase 1 | npm workspace, x-intent + tests, Supabase schema, devlog CLI, basic dashboard | 1-2 din |
 | Phase 2 | LLM pipeline (understand -> draft -> verify), secret scan, screenshot QA, cost tracking | 2-3 din |
 | Phase 3 | Devin CLI hooks, end-of-day summary, polish, Gallery v1, VS Code review inbox foundation | 1-2 din |
+| Phase 3c/v9 | autonomous screenshot hardening: consent, `.marketingxignore`, editor-scoped capture, triggers, candidate queue | 2-4 din part-time |
 | Phase 4 (future) | Performance v0, voice/memory, content balance, risk register | 2-4 din part-time |
 | Phase 5 (future) | Radar v0-v2: manual swipe, read-only ingestion, AI digest | 3-5 din part-time |
 | Phase 6 (future) | analytics automation, experiments, Policy Watch, engagement workspace | 3-5 din part-time |
@@ -1069,6 +1240,7 @@ Publish strategy: pehle private use (VSIX sideload), stable hone par marketplace
 | Phase 6 | 82 | 60 | OAuth/official API, analytics correctness, experiment validity, compliance interpretation, automation risk |
 
 Notes:
+- v9 screenshot automation ka hardest part editor/window-scoped capture aur reliable foreground/idle detection hai; `.marketingxignore` aur consent model comparatively straightforward hain.
 - Phase 4 mostly product/UI + database work hai; hardest part useful insights nikalna hai.
 - Phase 5 ka simple version easy hai, lekin useful Radar difficult hai kyunke external data noisy hota hai.
 - Phase 6 mein code se zyada correctness, compliance aur interpretation difficult hai.
@@ -1132,7 +1304,7 @@ Honest notes:
 - [x] v0 skeleton: activation, Supabase login, per-workspace permission prompt, status bar
 - [x] v1 core signals: file activity + commits + time tracking -> moment aggregation -> POST /api/events
 - [x] v2 story signals: error transitions, test fail->pass, deploy detection
-- [x] v3 screenshots: milestone auto-capture + hotkey (ctrl+alt+s) + 5s cancel window + secrets-visible skip (windows-only capture for now)
+- [x] v3 screenshots (transitional): milestone auto-capture + hotkey (ctrl+alt+s) + 5s cancel window + secrets-visible skip (windows-only full-screen capture for now; v9 privacy model replace karega)
 - [~] v4 polish: offline queue + pause mode done — settings UI partial (vscode settings only)
 - [x] Backend: tracked_projects migration (0005) + POST /api/assets + understand prompt ko sab moment types sikha diye
 - [x] UX refactor: write note + open dashboard ab chhote footer icons hain; capture state card + review inbox primary surface hai
@@ -1153,6 +1325,19 @@ Honest notes:
 - [x] v8 quality guardrails: dupe badge, BIP cadence chip, type-balance hint (3+ same type), regen 2-tap confirm + cost notification + refinement count
 - [x] v8 keyboard workflow: triage mode mein a/r/f/s/v + esc — sab marketingx.keys.* settings se configurable
 - [x] v8 capture health UI: queue count, last sync relative time, auth-expired warning, paused reason — capture card mein
+- [x] v9 rollout guard: triggers ab fully gated pipeline ke saath live hain — consent+ignore+capture-scope safety complete; manual hotkey fallback intact
+- [x] v9a `.marketingxignore` parser: gitignore-style matching (`**`, `*`, `?`, anchored/basename rules), built-in denylist non-overridable, workspace-root watch/reload, visible editor + terminal-title filtering, unreadable file fail-closed (privacy.ts)
+- [x] v9a privacy tests: 28/28 — env variants, secrets/pem/key/id_rsa, private folders, negation attempts blocked, malformed ignore fail-closed, outside-root denied, junk lines drop
+- [x] v9b consent migration: 0015 — screenshot_mode default off + server enforcement pure function (shotConsent.ts): manual always allowed, auto needs mode, fullscreen kabhi auto-upload nahi — 5/5 tests
+- [x] v9b consent UI: first-trigger modal prompt (candidate/auto/off), double-confirm scary copy for auto_upload, sidebar cam: mode chip, marketingx.screenshotMode command, autoScreenshots boolean deprecated with migration (true→candidate_review, false→off)
+- [x] v9c context gates: window.state.focused + 2-min activity idle check (locked machine = idle by proxy) + sensitive prompt suppression (login/consent/shot-consent) + post-capture focus re-verify race close — uncertain = fail closed skip
+- [x] v9d editor-scoped capture: foreground-window rect capture via user32 GetWindowRect — verified working (1550x830 window vs 1536x864 screen). full-screen sirf manual hotkey; auto full-screen impossible client+server dono par
+- [x] v9e trigger expansion: real-time wiring — error spike/cleared (bug_context/resolution), test red-to-green + build/deploy success (success_result), failing tests (bug_context), dev-server start (visual_progress), struggle moment (complex_struggle)
+- [x] v9e capture timing: 1.5s post-trigger delay, per-trigger cooldowns (15-60min), 12/day budget, 8x8 perceptual aHash dedupe (bitDistance<6 skip) — 13/13 trigger tests
+- [x] v9f candidate queue: extension-private storage (workspace nahi), sidebar review section with thumbnails, approve=upload+use-approval one-step (server review_status approved), discard=zero trace, 24h auto-cleanup, offline=candidates persist locally / auto_upload failures drop
+- [x] v9f before/after pairing: resolution candidates pair with last bug_context locally, server asset ids linked on upload (paired_asset_id), gallery before/after pair + trigger badges
+- [x] v9 backend payload: full metadata validation (invalid values 400) + asset columns migration 0015 + candidate_approved=true sets review_status approved atomically
+- [x] v9 safety verification: fullscreen-auto impossible tested client+server, ignore contents never leave machine (local-only design), scan-pending URLs 403 enforced (existing), purge cron regression covered by review lifecycle tests
 
 ### Phase 4: Optional (baad mein)
 - [x] Performance v0: /performance page + manual metrics entry modal (migration 0007 — RUN PENDING)
@@ -1186,5 +1371,5 @@ Honest notes:
 1. ~~Post style: English, Roman Urdu, ya mixed?~~ **DECIDED: Roman Urdu/mixed** — pure English nahi, natural mixed voice (voice profile ke liye zaroori)
 2. ~~Long posts (280+) chahiye ya nahi?~~ **DECIDED: X Premium (checkmark plan) liya jayega** — long posts allowed jab active ho. Tab tak 280 limit enforce rahegi
 3. ~~Supabase Free pause ka risk~~ **DECIDED: Supabase Free** — pause risk accepted (7 din inactivity pe pause; weekly activity enough hai)
-4. Screenshots mein kaunsa project/repo visible ho sakta hai? (privacy rules)
+4. ~~Screenshots mein kaunsa project/repo visible ho sakta hai?~~ **DECIDED: sirf tracked projects jinke liye separate screenshot consent enabled ho.** `.marketingxignore` + built-in denylist enforce hogi; full-screen fallback auto-upload nahi hoga
 5. ~~Vercel ya Cloudflare?~~ **DECIDED: Cloudflare** (Pages for dashboard + Workers for API/pipeline)

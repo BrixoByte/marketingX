@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import * as path from "node:path";
 import { Auth } from "./auth";
 import { Permissions } from "./permissions";
 import { FileTracker, TimeTracker } from "./tracker";
@@ -7,7 +8,11 @@ import { Aggregator, MomentQueue, type Moment } from "./moments";
 import { GitWatcher } from "./gitwatch";
 import { SidebarProvider } from "./sidebar/view";
 import { isCaptureAllowed, transition } from "./ui/consentMachine";
-import { captureScreen, secretsVisibleNow, confirmUploadWindow } from "./screenshot";
+import { captureScreen, captureWindow, secretsVisibleNow, confirmUploadWindow } from "./screenshot";
+import { IgnoreEngine } from "./privacy";
+import { CandidateQueue } from "./candidates";
+import { TriggerBudget, classifyTaskRun, classifyErrorTransition, classifyTaskStart, type TriggerEvent, type TriggerType } from "./triggers";
+import { evaluateGates } from "./gates";
 import { apiCall, getInbox, approveDraft, rejectDraft, unrejectDraft, refineDraft, regenerateDraft, intentForDraft, reviewAsset, undoRejectAsset } from "./api";
 import { promptConsent, promptNote, promptLoginEmail, promptLoginPassword } from "./ui/popups";
 import type { Snapshot, Inbox } from "./ui/protocol";
@@ -23,6 +28,51 @@ export async function activate(context: vscode.ExtensionContext) {
   const permissions = new Permissions(context.workspaceState, auth);
   const aggregator = new Aggregator();
   const queue = new MomentQueue(context.globalStorageUri.fsPath);
+
+  // ---------- v9 screenshot privacy/consent/capture state ----------
+  const ignoreEngine = root ? new IgnoreEngine(root) : null;
+  const candidates = new CandidateQueue(context.globalStorageUri.fsPath);
+  const candidatesDir = () => path.join(context.globalStorageUri.fsPath, "candidates");
+  const triggerBudget = new TriggerBudget();
+  let lastUserActivity = Date.now();
+  let sensitivePromptActive = false;
+  let lastBugContextCandidate: string | null = null; // before/after pairing
+  candidates.sweep(); // unreviewed candidates older than 24h are cleaned up
+
+  // screenshot consent is per-project and separate from activity consent.
+  // null = never asked — first trigger prompts. server sync is best-effort.
+  type ShotMode = "off" | "candidate_review" | "auto_upload";
+  const modeKey = `screenshotMode:${project ?? ""}`;
+  const modeAskedKey = `screenshotModeAsked:${project ?? ""}`;
+  const getShotMode = (): ShotMode | null =>
+    context.workspaceState.get<ShotMode>(modeKey) ?? null;
+  const shotModeAsked = (): boolean => context.workspaceState.get<boolean>(modeAskedKey) ?? false;
+  const syncShotModeToServer = (mode: ShotMode) => {
+    if (!connected || !project) return;
+    void apiCall(auth, "POST", "/api/tracked-projects", {
+      project,
+      status: permissions.current() === "paused" ? "paused" : "tracked",
+      screenshot_mode: mode,
+    }).catch(() => {});
+  };
+  const setShotMode = (mode: ShotMode) => {
+    void context.workspaceState.update(modeKey, mode);
+    void context.workspaceState.update(modeAskedKey, true);
+    syncShotModeToServer(mode);
+    refreshUi();
+  };
+  // migration: deprecated autoScreenshots boolean — true meant auto capture, so candidate_review
+  // is the safe equivalent; false meant off. never silently auto_upload.
+  if (!shotModeAsked() && getShotMode() === null) {
+    const legacy = vscode.workspace.getConfiguration("marketingx").get<boolean>("autoScreenshots");
+    if (legacy === false) {
+      void context.workspaceState.update(modeKey, "off" as ShotMode);
+      void context.workspaceState.update(modeAskedKey, true);
+    } else if (legacy === true) {
+      void context.workspaceState.update(modeKey, "candidate_review" as ShotMode);
+      void context.workspaceState.update(modeAskedKey, true);
+    }
+  }
 
   let paused = false;
   let pauseReason: string | null = null;
@@ -61,6 +111,15 @@ export async function activate(context: vscode.ExtensionContext) {
     },
     dashboardUrl: "https://marketingx.pages.dev",
     assetUrls: Object.fromEntries(assetUrls),
+    screenshotMode: getShotMode(),
+    candidates: candidates.list().map((c) => ({
+      id: c.id,
+      trigger: c.trigger,
+      scope: c.scope,
+      capturedAt: c.capturedAt,
+      pairedCandidateId: c.pairedCandidateId,
+      imageUri: sidebar.candidateWebviewUri(c.file),
+    })),
   });
 
   // ---------- review inbox: visible-only smart polling + batched notifications ----------
@@ -127,13 +186,21 @@ export async function activate(context: vscode.ExtensionContext) {
   };
   const heartbeatTimer = setInterval(sendHeartbeat, 10 * 60_000);
   context.subscriptions.push({ dispose: () => clearInterval(heartbeatTimer) });
+  context.subscriptions.push({ dispose: () => ignoreEngine?.dispose() });
 
   // ---------- centered popup flows ----------
   const runSignIn = async () => {
-    const em = await promptLoginEmail();
-    if (!em) return;
-    const pw = await promptLoginPassword(em);
-    if (!pw) return;
+    sensitivePromptActive = true;
+    let em: string | null | undefined;
+    let pw: string | null | undefined;
+    try {
+      em = await promptLoginEmail();
+      if (!em) return;
+      pw = await promptLoginPassword(em);
+      if (!pw) return;
+    } finally {
+      sensitivePromptActive = false;
+    }
     const ok = await auth.signIn(em, pw);
     if (!ok) {
       vscode.window.showErrorMessage("marketingX: login failed — check email/password or your connection");
@@ -156,7 +223,13 @@ export async function activate(context: vscode.ExtensionContext) {
 
   const runConsent = async () => {
     if (!project) return;
-    const choice = await promptConsent(project);
+    sensitivePromptActive = true;
+    let choice: Awaited<ReturnType<typeof promptConsent>>;
+    try {
+      choice = await promptConsent(project);
+    } finally {
+      sensitivePromptActive = false;
+    }
     if (!choice || choice === "notnow") return; // deferred — asked again next session
     const ev = choice === "tracked" ? ({ type: "track" } as const) : ({ type: "never" } as const);
     const next = transition(permissions.current(), ev);
@@ -186,19 +259,18 @@ export async function activate(context: vscode.ExtensionContext) {
     refreshUi();
   };
 
-  // ---------- screenshots: manual hotkey + milestone auto-capture ----------
-  let lastAutoShot = 0;
-  const runScreenshot = async (trigger: "manual" | "auto") => {
+  // ---------- v9 screenshots: manual hotkey + privacy-gated automatic triggers ----------
+  // manual hotkey: full-screen capture + explicit confirm window — the user asked for it,
+  // the user confirms it. review_status stays pending_review in the inbox.
+  const runScreenshot = async () => {
     if (!isCapturing()) return;
     if (!project) return;
     if (secretsVisibleNow()) {
-      if (trigger === "manual") {
-        vscode.window.showWarningMessage("marketingX: a secrets/.env file is visible in the editor — screenshot skipped");
-      }
+      vscode.window.showWarningMessage("marketingX: a secrets/.env file is visible in the editor — screenshot skipped");
       return;
     }
     try {
-      const shot = await captureScreen();
+      const shot = await captureScreen(context.extensionUri);
       const proceed = await confirmUploadWindow();
       if (!proceed) {
         vscode.window.showInformationMessage("marketingX: screenshot discarded");
@@ -209,9 +281,13 @@ export async function activate(context: vscode.ExtensionContext) {
         image_base64: shot.base64,
         width: shot.width,
         height: shot.height,
+        capture_mode: "manual",
+        capture_trigger: "manual",
+        capture_scope: shot.scope,
+        visual_hash: shot.visualHash,
       });
       if (res) {
-        vscode.window.showInformationMessage("marketingX: screenshot saved — vision qa runs in the pipeline");
+        vscode.window.showInformationMessage("marketingX: screenshot saved — vision qa runs automatically now");
       } else {
         vscode.window.showWarningMessage("marketingX: screenshot upload failed — offline or server error");
       }
@@ -220,13 +296,138 @@ export async function activate(context: vscode.ExtensionContext) {
     }
   };
 
+  // first-use consent: the first automatic trigger asks once per project.
+  // auto_upload copy is deliberately scary — it is a trusted-personal-projects mode.
+  const promptShotConsent = async (): Promise<void> => {
+    sensitivePromptActive = true;
+    try {
+      const pick = await vscode.window.showInformationMessage(
+        `marketingX: automatic screenshots for "${project}"? captures happen at milestones (tests green, errors fixed…). activity tracking is already on — this is separate.`,
+        { modal: true },
+        "candidates — review before upload",
+        "auto-upload (trusted projects only)",
+        "off"
+      );
+      if (pick === "candidates — review before upload") {
+        setShotMode("candidate_review");
+        vscode.window.showInformationMessage("marketingX: screenshot candidates will wait for your approval in the sidebar");
+      } else if (pick === "auto-upload (trusted projects only)") {
+        const confirm2 = await vscode.window.showWarningMessage(
+          "auto-upload sends editor-window screenshots to your server without per-shot review. full-screen is never auto-uploaded. ignore rules still apply. sure?",
+          { modal: true },
+          "yes, auto-upload"
+        );
+        if (confirm2) {
+          setShotMode("auto_upload");
+        } else {
+          setShotMode("candidate_review");
+        }
+      } else {
+        setShotMode("off");
+      }
+    } finally {
+      sensitivePromptActive = false;
+    }
+  };
+
+  const uploadCapture = async (shot: { base64: string; width: number; height: number; visualHash: string; scope: string }, meta: Record<string, unknown>): Promise<boolean> => {
+    const res = await apiCall(auth, "POST", "/api/assets", {
+      project,
+      image_base64: shot.base64,
+      width: shot.width,
+      height: shot.height,
+      visual_hash: shot.visualHash,
+      ...meta,
+    });
+    return !!res;
+  };
+
+  // the automatic trigger pipeline: budget -> consent -> gates -> delayed window capture ->
+  // visual dedupe -> candidate queue (candidate_review) or direct upload (auto_upload).
+  // every uncertainty fails closed: skip silently, count only.
+  let triggerSkips = 0;
+  const handleTrigger = (ev: TriggerEvent) => {
+    if (!isCapturing() || !project || !connected) return;
+
+    // first trigger ever — consent before anything else
+    if (!shotModeAsked()) {
+      void promptShotConsent();
+      return; // this trigger is spent asking; the next one captures
+    }
+    const mode = getShotMode() ?? "off";
+    if (mode === "off") return;
+
+    const budgetSkip = triggerBudget.check(ev.trigger);
+    if (budgetSkip) {
+      triggerSkips++;
+      return;
+    }
+
+    // capture 1.5s after the trigger — terminal/ui final state settles first
+    setTimeout(async () => {
+      try {
+        const gate = evaluateGates({
+          tracked: permissions.current() === "tracked" && !paused,
+          screenshotMode: mode,
+          ignoreEngine,
+          sensitivePromptActive,
+          lastUserActivity,
+        });
+        if (!gate.ok) {
+          triggerSkips++;
+          return;
+        }
+
+        // auto captures are always window-scoped — full-screen auto is impossible by design
+        const shot = await captureWindow(context.extensionUri);
+        // focus race: user may have alt-tabbed during the capture — re-verify and discard
+        if (!vscode.window.state.focused) {
+          triggerSkips++;
+          return;
+        }
+        if (triggerBudget.isVisualDupe(shot.visualHash)) {
+          triggerSkips++;
+          return;
+        }
+        triggerBudget.recordFired(ev.trigger, shot.visualHash);
+
+        if (mode === "candidate_review") {
+          // before/after pairing: a resolution shot pairs with the last bug_context candidate
+          const pair = ev.trigger === "resolution" ? lastBugContextCandidate ?? undefined : undefined;
+          const cand = candidates.add(shot, ev.trigger, pair);
+          if (ev.trigger === "bug_context") lastBugContextCandidate = cand.id;
+          if (ev.trigger === "resolution") lastBugContextCandidate = null;
+          vscode.window.showInformationMessage(
+            `marketingX: screenshot candidate captured (${ev.detail}) — review in sidebar`,
+            "review now"
+          ).then((pick) => {
+            if (pick) sidebar.reveal();
+          });
+          refreshUi();
+        } else {
+          // auto_upload — window scope only, server enforces this too
+          const ok = await uploadCapture(shot, {
+            capture_mode: "auto",
+            capture_trigger: ev.trigger,
+            capture_scope: "window",
+            candidate_approved: false,
+          });
+          if (!ok) triggerSkips++;
+        }
+      } catch {
+        triggerSkips++; // capture failure fails closed — never crash, never retry aggressively
+      }
+    }, 1500);
+  };
+
+  // complex_struggle + resolution milestones surface through the moment aggregator
   const maybeAutoShot = (moments: Moment[]) => {
-    if (!vscode.workspace.getConfiguration("marketingx").get<boolean>("autoScreenshots", true)) return;
-    const milestone = moments.some((m) => ["tests_green", "shipped", "errors_fixed"].includes(m.moment_type));
-    if (!milestone) return;
-    if (Date.now() - lastAutoShot < 30 * 60_000) return; // one auto-shot per 30 min max
-    lastAutoShot = Date.now();
-    void runScreenshot("auto");
+    for (const m of moments) {
+      if (m.moment_type === "struggle") handleTrigger({ trigger: "complex_struggle", detail: "long focused struggle" });
+      if (m.moment_type === "tests_green") handleTrigger({ trigger: "success_result", detail: "tests green" });
+      if (m.moment_type === "shipped") handleTrigger({ trigger: "success_result", detail: "deploy success" });
+      if (m.moment_type === "errors_fixed") handleTrigger({ trigger: "resolution", detail: "errors fixed" });
+    }
   };
 
   const sidebar = new SidebarProvider(context.extensionUri, {
@@ -344,11 +545,58 @@ export async function activate(context: vscode.ExtensionContext) {
     onUndoRejectAsset: (id) => {
       void undoRejectAsset(auth, id).then(() => void refreshInbox(false));
     },
+    // v9 candidate flow: approval means upload permission + use approval both — one action, no duplicate review.
+    // discard means zero trace: no upload, no metadata, local file deleted.
+    onApproveCandidate: (id) => {
+      void (async () => {
+        const read = candidates.read(id);
+        if (!read) {
+          refreshUi();
+          return;
+        }
+        const cand = read.candidate;
+        // before/after pairing: if the paired bug_context shot already uploaded, link its server asset id
+        const uploadedMap = context.workspaceState.get<Record<string, string>>("uploadedCandidates", {});
+        const pairedAssetId = cand.pairedCandidateId ? uploadedMap[cand.pairedCandidateId] : undefined;
+        const res = await apiCall<{ ok: boolean; asset_id?: string }>(auth, "POST", "/api/assets", {
+          project,
+          image_base64: read.base64,
+          width: cand.width,
+          height: cand.height,
+          visual_hash: cand.visualHash,
+          capture_mode: "auto",
+          capture_trigger: cand.trigger,
+          capture_scope: cand.scope,
+          candidate_approved: true,
+          paired_asset_id: pairedAssetId,
+        });
+        const ok = !!res;
+        if (ok && res?.asset_id) {
+          uploadedMap[id] = res.asset_id;
+          void context.workspaceState.update("uploadedCandidates", uploadedMap);
+        }
+        candidates.discard(id); // approved or failed — the local copy never lingers
+        if (ok) {
+          vscode.window.showInformationMessage("marketingX: candidate uploaded — vision qa running");
+        } else {
+          vscode.window.showWarningMessage("marketingX: candidate upload failed — server rejected or offline");
+        }
+        refreshUi();
+        void refreshInbox(false);
+      })();
+    },
+    onDiscardCandidate: (id) => {
+      candidates.discard(id);
+      refreshUi();
+    },
+    onChangeScreenshotMode: () => {
+      void promptShotConsent();
+    },
     onVisibilityChange: (visible) => {
       sidebarVisible = visible;
       if (visible) void refreshInbox(false);
     },
-  });
+  }, vscode.Uri.file(candidatesDir()));
 
   // smart polling: only while the sidebar is visible — hidden means zero background traffic
   const inboxTimer = setInterval(() => {
@@ -427,6 +675,20 @@ export async function activate(context: vscode.ExtensionContext) {
       if (isCapturing()) aggregator.noteCommit(message, stats);
     });
 
+    // v9 real-time trigger wiring — transitions as they happen, not at block close
+    errorWatcher.onTransition = (t) => {
+      const ev = classifyErrorTransition(t.type, t.count);
+      if (ev) handleTrigger(ev);
+    };
+    taskWatcher.onRun = (run, recentFailSameTask) => {
+      const ev = classifyTaskRun(run.kind, run.name, run.success, recentFailSameTask);
+      if (ev) handleTrigger(ev);
+    };
+    taskWatcher.onStart = (name) => {
+      const ev = classifyTaskStart(name);
+      if (ev) handleTrigger(ev);
+    };
+
     const blockMs = cfg().focusBlockMinutes * 60_000;
     blockTimer = setInterval(async () => {
       if (!isCapturing()) {
@@ -463,6 +725,16 @@ export async function activate(context: vscode.ExtensionContext) {
     blockTimer = null;
   };
 
+  // v9 idle gate input — any edit or terminal interaction is user activity
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeTextDocument(() => {
+      lastUserActivity = Date.now();
+    }),
+    vscode.window.onDidChangeWindowState((st) => {
+      if (st.focused) lastUserActivity = Date.now();
+    })
+  );
+
   permissions.onDidChange((state) => {
     if (state === "tracked") startCapture();
     else stopCapture();
@@ -484,7 +756,8 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand("marketingx.openDashboard", () => {
       void vscode.env.openExternal(vscode.Uri.parse("https://marketingx.pages.dev"));
     }),
-    vscode.commands.registerCommand("marketingx.captureScreenshot", () => void runScreenshot("manual"))
+    vscode.commands.registerCommand("marketingx.captureScreenshot", () => void runScreenshot()),
+    vscode.commands.registerCommand("marketingx.screenshotMode", () => void promptShotConsent())
   );
 
   // ---------- startup ----------

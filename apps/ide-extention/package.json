@@ -2,7 +2,7 @@
   "name": "marketingx",
   "displayName": "marketingX",
   "description": "Turns your dev progress into X post drafts. You approve every post, nothing is shared without consent.",
-  "version": "0.5.4",
+  "version": "0.6.0",
   "publisher": "marketingx",
   "private": true,
   "license": "MIT",
@@ -78,6 +78,10 @@
       {
         "command": "marketingx.captureScreenshot",
         "title": "marketingX: Capture Screenshot"
+      },
+      {
+        "command": "marketingx.screenshotMode",
+        "title": "marketingX: screenshot consent mode"
       }
     ],
     "configuration": {
@@ -106,7 +110,9 @@
         "marketingx.autoScreenshots": {
           "type": "boolean",
           "default": true,
-          "description": "auto-capture a screenshot at milestones (tests green, deploy success, errors resolved)"
+          "description": "auto-capture a screenshot at milestones (tests green, deploy success, errors resolved)",
+          "deprecationMessage": "replaced by per-project screenshot consent (marketingX: screenshot consent mode command) — true migrates to candidate_review, false to off",
+          "markdownDeprecationMessage": "replaced by per-project screenshot consent — run `marketingX: screenshot consent mode`"
         },
         "marketingx.keys.approve": {
           "type": "string",

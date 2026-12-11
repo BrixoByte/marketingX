@@ -16,6 +16,7 @@ let triageMode = false;
 let triageIndex = 0;
 let shotsOpen = true;
 let inboxOpen = true;
+let candsOpen = true;
 
 // snooze is client-side: hide a draft for 20h (workspace-local, intentional)
 const SNOOZE_KEY = "mx.snoozed";
@@ -62,7 +63,6 @@ const ICON_CHECK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
 const ICON_X = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
 const ICON_NOTE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>`;
 const ICON_LOGOUT = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>`;
-const ICON_EXTERNAL = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/></svg>`;
 
 const CATEGORY_LABELS: Record<string, string> = {
   build_in_public: "BIP",
@@ -243,6 +243,39 @@ function assetsSection(): string {
   return html + `</div>`;
 }
 
+function candidatesSection(): string {
+  if (!state) return "";
+  const cands = state.candidates ?? [];
+  const mode = state.screenshotMode;
+  const modeLabel = mode === "auto_upload" ? "auto-upload" : mode === "candidate_review" ? "candidates" : mode === "off" ? "off" : "not set";
+  let html = `<div class="mx-inbox-head">
+    <span class="mx-card-title">candidates</span>
+    <span class="mx-count">${cands.length}</span>
+    <button class="mx-btn ghost sm mx-shotmode" title="screenshot consent: ${modeLabel} — click to change">cam: ${modeLabel}</button>
+    <button class="mx-iconbtn mx-cands-toggle" aria-label="toggle candidates">${candsOpen ? "▾" : "▸"}</button>
+  </div>`;
+  if (!candsOpen) return html;
+  if (cands.length === 0) {
+    return html + `<div class="mx-empty">no candidates — automatic triggers capture here first when consent is on</div>`;
+  }
+  html += `<div class="mx-shots">`;
+  for (const c of cands) {
+    html += `<div class="mx-shot" data-cand="${c.id}">
+      ${c.imageUri ? `<img class="mx-thumb" src="${esc(c.imageUri)}" alt="candidate" loading="lazy" />` : `<div class="mx-thumb mx-thumb-off">local</div>`}
+      <div class="mx-shot-meta">
+        <span class="mx-qa pend">${esc(c.trigger)}</span>
+        <span class="t">${timeHHMM(c.capturedAt)}</span>
+        ${c.pairedCandidateId ? `<span class="mx-pair" title="before/after pair">pair</span>` : ""}
+      </div>
+      <div class="mx-shot-actions">
+        <button class="mx-act ok mx-cand-approve" data-cand="${c.id}" title="approve + upload — one step, no second review" aria-label="approve and upload">${ICON_CHECK}</button>
+        <button class="mx-act danger mx-cand-discard" data-cand="${c.id}" title="discard — deleted locally, nothing uploaded" aria-label="discard">${ICON_X}</button>
+      </div>
+    </div>`;
+  }
+  return html + `</div>`;
+}
+
 function render() {
   if (!state) {
     root.innerHTML = `
@@ -300,6 +333,7 @@ function render() {
 
     // review inbox — the primary surface
     html += inboxSection();
+    html += candidatesSection();
     html += assetsSection();
 
     // moments collapsed — secondary now
@@ -316,7 +350,6 @@ function render() {
     <div class="mx-footer">
       <span class="mx-email">${esc(s.email ?? "")}</span>
       <button class="mx-iconbtn" id="mx-note" title="write note (ctrl+alt+n)" aria-label="write note">✎</button>
-      <button class="mx-iconbtn" id="mx-dashboard" title="open dashboard" aria-label="open dashboard">${ICON_EXTERNAL}</button>
       <button class="mx-iconbtn" id="mx-signout" title="sign out" aria-label="sign out">${ICON_LOGOUT}</button>
     </div>`;
 
@@ -344,7 +377,6 @@ function bind(_s: Snapshot) {
   document.getElementById("mx-toggle")?.addEventListener("click", () => send({ type: "togglePause" }));
   document.getElementById("mx-enable")?.addEventListener("click", () => send({ type: "requestConsent" }));
   document.getElementById("mx-note")?.addEventListener("click", () => send({ type: "requestNote" }));
-  document.getElementById("mx-dashboard")?.addEventListener("click", () => send({ type: "openDashboard" }));
   document.getElementById("mx-signout")?.addEventListener("click", () => send({ type: "signOut" }));
 
   document.querySelector(".mx-refresh")?.addEventListener("click", () => send({ type: "refreshInbox" }));
@@ -361,6 +393,19 @@ function bind(_s: Snapshot) {
     inboxOpen = !inboxOpen;
     render();
   });
+  document.querySelector(".mx-cands-toggle")?.addEventListener("click", () => {
+    candsOpen = !candsOpen;
+    render();
+  });
+  for (const btn of Array.from(document.querySelectorAll<HTMLButtonElement>(".mx-cand-approve"))) {
+    btn.addEventListener("click", () => send({ type: "approveCandidate", id: btn.dataset.cand! }));
+  }
+  for (const btn of Array.from(document.querySelectorAll<HTMLButtonElement>(".mx-cand-discard"))) {
+    btn.addEventListener("click", () => send({ type: "discardCandidate", id: btn.dataset.cand! }));
+  }
+  for (const btn of Array.from(document.querySelectorAll<HTMLButtonElement>(".mx-shotmode"))) {
+    btn.addEventListener("click", () => send({ type: "changeScreenshotMode" }));
+  }
 
   // variant switching
   for (const btn of Array.from(document.querySelectorAll<HTMLButtonElement>(".mx-variant"))) {

@@ -1,6 +1,7 @@
 // screenshot capture — os-level, because the vscode api has no screen capture.
-// win32 uses powershell System.Drawing; other platforms are unsupported for now
-// (the command fails gracefully with a notification, capture never crashes the host).
+// v9: two scopes. window = foreground window rect (editor-scoped, required for auto-upload).
+// fullscreen = primary screen (manual hotkey only — never auto-uploaded, server-enforced).
+// the capture script also produces an 8x8 perceptual hash for visual dedupe.
 
 import * as vscode from "vscode";
 import { execFile } from "node:child_process";
@@ -9,51 +10,47 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { isForbiddenPath } from "./tracker";
 
-const PS_SCRIPT = `
-Add-Type -AssemblyName System.Windows.Forms
-Add-Type -AssemblyName System.Drawing
-$bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-$bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
-$g = [System.Drawing.Graphics]::FromImage($bmp)
-$g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
-$bmp.Save($args[0], [System.Drawing.Imaging.ImageFormat]::Png)
-$g.Dispose()
-$bmp.Dispose()
-Write-Output "$($bounds.Width)x$($bounds.Height)"
-`;
-
 export type CaptureResult = {
   base64: string;
   width: number;
   height: number;
+  visualHash: string;
+  scope: "window" | "fullscreen";
 };
 
-/** capture the primary screen. throws on non-win32 or capture failure. */
-export async function captureScreen(): Promise<CaptureResult> {
+async function runCapture(scriptPath: string, mode: "window" | "fullscreen"): Promise<CaptureResult> {
   if (process.platform !== "win32") {
     throw new Error("screenshot capture is currently windows-only");
   }
-  const tmp = path.join(os.tmpdir(), `mx-shot-${Date.now()}.png`);
+  const tmp = path.join(os.tmpdir(), `mx-shot-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.png`);
   try {
-    // powershell -Command pitfall: trailing arguments merge into the command text
-    // instead of binding to $args. the fix is a scriptblock invocation —
-    // & { ...script... } 'path' — where trailing args bind correctly.
-    const psPath = "'" + tmp.replace(/'/g, "''") + "'";
-    const cmd = "& { " + PS_SCRIPT + " } " + psPath;
-    const sizeOut = await new Promise<string>((resolve, reject) => {
+    const out = await new Promise<string>((resolve, reject) => {
       execFile(
         "powershell",
-        ["-NoProfile", "-NonInteractive", "-Command", cmd],
+        ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", scriptPath, "-outPath", tmp, "-mode", mode],
         { timeout: 15_000 },
-        (err, stdout) => (err ? reject(err) : resolve(stdout.trim()))
+        (err, stdout, stderr) => (err ? reject(new Error(stderr || err.message)) : resolve(stdout.trim()))
       );
     });
     const buf = fs.readFileSync(tmp);
-    const [w, h] = sizeOut.split("x").map(Number);
-    return { base64: buf.toString("base64"), width: w || 0, height: h || 0 };
+    const [sizePart, hashPart] = out.split("|");
+    const [w, h] = (sizePart ?? "").split("x").map(Number);
+    return { base64: buf.toString("base64"), width: w || 0, height: h || 0, visualHash: hashPart ?? "", scope: mode };
   } finally {
     fs.rmSync(tmp, { force: true });
   }
+}
+
+/** capture the foreground window rect — editor-scoped. fails if the window is missing/tiny. */
+export async function captureWindow(extensionUri: vscode.Uri): Promise<CaptureResult> {
+  const scriptPath = vscode.Uri.joinPath(extensionUri, "media", "capture.ps1").fsPath;
+  return runCapture(scriptPath, "window");
+}
+
+/** capture the primary screen — manual hotkey only. auto-upload of fullscreen is server-blocked. */
+export async function captureScreen(extensionUri: vscode.Uri): Promise<CaptureResult> {
+  const scriptPath = vscode.Uri.joinPath(extensionUri, "media", "capture.ps1").fsPath;
+  return runCapture(scriptPath, "fullscreen");
 }
 
 /** visible-editor privacy pre-scan — capturing while secrets are open is an auto-skip. */

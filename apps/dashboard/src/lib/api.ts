@@ -302,6 +302,9 @@ export const api = {
             qa_at: z.string().nullable().optional(),
             review_status: z.string().default("pending_review"),
             deletion_due_at: z.string().nullable().optional(),
+            capture_trigger: z.string().nullable().optional(),
+            capture_mode: z.string().nullable().optional(),
+            paired_asset_id: z.string().nullable().optional(),
             events: EventInfoSchema.nullish(),
             related_drafts: z.array(z.object({ id: z.string(), status: z.string() })).default([]),
           })

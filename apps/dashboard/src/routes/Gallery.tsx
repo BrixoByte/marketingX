@@ -58,6 +58,11 @@ function QaBadges({ asset }: { asset: Asset }) {
   }
   if (asset.review_status === "approved") items.push({ icon: Check, label: "approved", tone: "text-risk-low" });
   if (asset.review_status === "rejected") items.push({ icon: ShieldAlert, label: "rejected", tone: "text-risk-high" });
+  // v9 provenance: how/why the shot was captured + before/after pairing
+  if (asset.capture_trigger && asset.capture_trigger !== "manual") {
+    items.push({ icon: Eye, label: asset.capture_trigger.replace(/_/g, " "), tone: "text-faint" });
+  }
+  if (asset.paired_asset_id) items.push({ icon: Check, label: "before/after pair", tone: "text-risk-low" });
   return (
     <div className="flex flex-wrap gap-2">
       {items.map((it) => (

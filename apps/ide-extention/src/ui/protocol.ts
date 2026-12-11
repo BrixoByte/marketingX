@@ -44,6 +44,15 @@ export type Inbox = {
   cadence: { bip_today: number; bip_max: number; total_originals_today: number };
 };
 
+export type CandidateInfo = {
+  id: string;
+  trigger: string;
+  scope: "window" | "fullscreen";
+  capturedAt: string;
+  pairedCandidateId?: string;
+  imageUri: string; // webview-uri for the local file — never leaves the machine before approval
+};
+
 export type Snapshot = {
   connected: boolean;
   email: string | null;
@@ -65,6 +74,9 @@ export type Snapshot = {
   dashboardUrl: string;
   // signed urls for renderable pending assets (qa passed, no secrets) — thumbnails in the inbox
   assetUrls: Record<string, string>;
+  // v9 screenshot consent + local candidates awaiting approve-upload
+  screenshotMode: "off" | "candidate_review" | "auto_upload" | null;
+  candidates: CandidateInfo[];
 };
 
 // ---------- host -> webview ----------
@@ -90,6 +102,9 @@ export type WebviewMessage =
   | { type: "regenerateDraft"; id: string }
   | { type: "openInX"; id: string }
   | { type: "reviewAsset"; id: string; action: "approve" | "reject" }
+  | { type: "approveCandidate"; id: string }
+  | { type: "discardCandidate"; id: string }
+  | { type: "changeScreenshotMode" }
   | { type: "undoRejectAsset"; id: string };
 
 const PERMISSIONS: PermissionState[] = ["unknown", "tracked", "never", "paused"];
@@ -127,6 +142,7 @@ const SIMPLE: readonly string[] = [
   "requestNote",
   "openDashboard",
   "refreshInbox",
+  "changeScreenshotMode",
 ];
 
 /** validate a webview->host message; returns null when invalid */
@@ -140,6 +156,8 @@ export function parseWebviewMessage(v: unknown): WebviewMessage | null {
     case "regenerateDraft":
     case "openInX":
     case "undoRejectAsset":
+    case "approveCandidate":
+    case "discardCandidate":
       return typeof v.id === "string" ? ({ type: v.type, id: v.id } as WebviewMessage) : null;
     case "refineDraft":
       return typeof v.id === "string" &&

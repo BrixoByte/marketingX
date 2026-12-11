@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { enforceScreenshotConsent } from "./shotConsent";
 import { cors } from "hono/cors";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { buildIntentUrl } from "@marketingx/x-intent";
@@ -421,6 +422,8 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+const CAPTURE_TRIGGERS = ["manual", "success_result", "bug_context", "resolution", "complex_struggle", "visual_progress"];
+
 app.post("/api/assets", async (c) => {
   const body = await c.req.json().catch(() => null);
   const { project, image_base64, width, height } = (body ?? {}) as {
@@ -429,7 +432,23 @@ app.post("/api/assets", async (c) => {
     width?: number;
     height?: number;
   };
+  const meta = (body ?? {}) as {
+    capture_mode?: string;
+    capture_trigger?: string;
+    capture_scope?: string;
+    candidate_approved?: boolean;
+    paired_asset_id?: string;
+    visual_hash?: string;
+  };
   if (!project || !image_base64) return err(c, "project + image_base64 required", 400);
+
+  // v9 metadata validation — unknown/invalid values reject, never silently trusted
+  const captureMode = meta.capture_mode ?? "manual";
+  const captureTrigger = meta.capture_trigger ?? "manual";
+  const captureScope = meta.capture_scope ?? "fullscreen";
+  if (!["manual", "auto"].includes(captureMode)) return err(c, "capture_mode must be manual|auto", 400);
+  if (!CAPTURE_TRIGGERS.includes(captureTrigger)) return err(c, `capture_trigger must be one of: ${CAPTURE_TRIGGERS.join(", ")}`, 400);
+  if (!["window", "fullscreen"].includes(captureScope)) return err(c, "capture_scope must be window|fullscreen", 400);
 
   const userId = c.get("userId") as string;
   const client = sb(c);
@@ -437,11 +456,22 @@ app.post("/api/assets", async (c) => {
   // same permission enforcement as events
   const { data: tp } = await client
     .from("tracked_projects")
-    .select("status")
+    .select("status, screenshot_mode")
     .eq("user_id", userId)
     .eq("project", project)
     .maybeSingle();
   if (!tp || tp.status !== "tracked") return err(c, "project not tracked", 403);
+
+  // v9 server-side consent enforcement — activity consent is not screenshot consent.
+  // manual hotkey is always allowed (explicit user action + confirm window client-side).
+  const shotMode = ((tp as { screenshot_mode?: string }).screenshot_mode ?? "off") as "off" | "candidate_review" | "auto_upload";
+  const consent = enforceScreenshotConsent({
+    shotMode,
+    captureMode: captureMode as "manual" | "auto",
+    captureScope: captureScope as "window" | "fullscreen",
+    candidateApproved: meta.candidate_approved === true,
+  });
+  if (!consent.ok) return err(c, consent.reason, 403);
 
   // size guard: 5mb png ceiling — base64 inflates ~4/3
   if (image_base64.length > 7_000_000) return err(c, "image too large", 413);
@@ -464,6 +494,9 @@ app.post("/api/assets", async (c) => {
     .single();
   if (evErr) return err(c, evErr.message);
 
+  // candidate approval = upload permission + use approval both — no duplicate review UI.
+  // auto_upload without candidate review stays pending_review (spec: user hasn't seen the image).
+  const preApproved = meta.candidate_approved === true;
   const { data: asset, error: aErr } = await client
     .from("assets")
     .insert({
@@ -472,6 +505,14 @@ app.post("/api/assets", async (c) => {
       redacted: false,
       width: width ?? null,
       height: height ?? null,
+      capture_trigger: captureTrigger,
+      capture_mode: captureMode,
+      capture_scope: captureScope,
+      consent_mode: captureMode === "auto" ? shotMode : null,
+      paired_asset_id: typeof meta.paired_asset_id === "string" ? meta.paired_asset_id : null,
+      visual_hash: typeof meta.visual_hash === "string" ? meta.visual_hash.slice(0, 64) : null,
+      candidate_approved: preApproved,
+      ...(preApproved ? { review_status: "approved", reviewed_at: new Date().toISOString(), review_source: "extension" } : {}),
     })
     .select("id")
     .single();
@@ -571,7 +612,7 @@ app.get("/api/assets", async (c) => {
   const client = sb(c);
   const { data, error: qErr } = await client
     .from("assets")
-    .select("id, event_id, storage_path, redacted, width, height, created_at, qa_readable, qa_secrets, qa_notes, qa_at, review_status, reviewed_at, deletion_due_at, review_source, events(source, project, payload, created_at)")
+    .select("id, event_id, storage_path, redacted, width, height, created_at, qa_readable, qa_secrets, qa_notes, qa_at, review_status, reviewed_at, deletion_due_at, review_source, capture_trigger, capture_mode, paired_asset_id, events(source, project, payload, created_at)")
     .order("created_at", { ascending: false })
     .limit(200);
   if (qErr) return err(c, qErr.message);
@@ -920,15 +961,27 @@ app.get("/api/tracked-projects", async (c) => {
 
 app.post("/api/tracked-projects", async (c) => {
   const body = await c.req.json().catch(() => null);
-  const { project, status } = (body ?? {}) as { project?: string; status?: string };
+  const { project, status, screenshot_mode } = (body ?? {}) as { project?: string; status?: string; screenshot_mode?: string };
   if (!project || !["tracked", "never", "paused"].includes(status ?? "")) {
     return err(c, "project + status (tracked|never|paused) required", 400);
   }
+  if (screenshot_mode !== undefined && !["off", "candidate_review", "auto_upload"].includes(screenshot_mode)) {
+    return err(c, "screenshot_mode must be off|candidate_review|auto_upload", 400);
+  }
   const userId = c.get("userId") as string;
+  // screenshot_mode updates must never clobber an existing mode when the caller only means status —
+  // merge with the current row first.
+  const { data: existing } = await sb(c)
+    .from("tracked_projects")
+    .select("screenshot_mode")
+    .eq("user_id", userId)
+    .eq("project", project)
+    .maybeSingle();
+  const mergedMode = screenshot_mode ?? (existing as { screenshot_mode?: string } | null)?.screenshot_mode ?? "off";
   const { data, error: upErr } = await sb(c)
     .from("tracked_projects")
     .upsert(
-      { user_id: userId, project, status, updated_at: new Date().toISOString() },
+      { user_id: userId, project, status, screenshot_mode: mergedMode, updated_at: new Date().toISOString() },
       { onConflict: "user_id,project" }
     )
     .select()

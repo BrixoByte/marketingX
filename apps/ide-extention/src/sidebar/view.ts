@@ -17,6 +17,9 @@ export type SidebarHandlers = {
   onOpenInX(id: string): void;
   onReviewAsset(id: string, action: "approve" | "reject"): void;
   onUndoRejectAsset(id: string): void;
+  onApproveCandidate(id: string): void;
+  onDiscardCandidate(id: string): void;
+  onChangeScreenshotMode(): void;
   onVisibilityChange(visible: boolean): void;
 };
 
@@ -32,7 +35,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 
   constructor(
     private extensionUri: vscode.Uri,
-    private handlers: SidebarHandlers
+    private handlers: SidebarHandlers,
+    private candidateDir?: vscode.Uri
   ) {}
 
   resolveWebviewView(webviewView: vscode.WebviewView): void {
@@ -41,7 +45,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 
     webview.options = {
       enableScripts: true,
-      localResourceRoots: [vscode.Uri.joinPath(this.extensionUri, "media")],
+      localResourceRoots: [
+        vscode.Uri.joinPath(this.extensionUri, "media"),
+        ...(this.candidateDir ? [this.candidateDir] : []),
+      ],
     };
 
     webview.html = this.html(webview);
@@ -98,6 +105,15 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         case "undoRejectAsset":
           this.handlers.onUndoRejectAsset(msg.id);
           break;
+        case "approveCandidate":
+          this.handlers.onApproveCandidate(msg.id);
+          break;
+        case "discardCandidate":
+          this.handlers.onDiscardCandidate(msg.id);
+          break;
+        case "changeScreenshotMode":
+          this.handlers.onChangeScreenshotMode();
+          break;
       }
     });
 
@@ -122,6 +138,12 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     if (this.view) {
       this.view.badge = count > 0 ? { value: count, tooltip: "marketingX needs your input" } : undefined;
     }
+  }
+
+  /** webview uri for a local candidate image — file stays on the machine until approval */
+  candidateWebviewUri(fsPath: string): string {
+    if (!this.view) return "";
+    return this.view.webview.asWebviewUri(vscode.Uri.file(fsPath)).toString();
   }
 
   reveal(): void {
