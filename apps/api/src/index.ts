@@ -2,12 +2,13 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { buildIntentUrl } from "@marketingx/x-intent";
-import { parseManualImport, analyzeWithOpenRouter, TwitterApiIoProvider, dedupeItems, capExceeded, estimateCost, MONTHLY_CAP_USD, aggregateAnalysis, llmJson, DIGEST_SYSTEM, ANGLE_SYSTEM } from "@marketingx/intel";
+import { parseManualImport, analyzeWithOpenRouter, TwitterApiIoProvider, dedupeItems, capExceeded, estimateCost, MONTHLY_CAP_USD, aggregateAnalysis, llmJson, extractJsonObject, DIGEST_SYSTEM, ANGLE_SYSTEM } from "@marketingx/intel";
 
 type Bindings = {
   SUPABASE_URL: string;
   SUPABASE_SERVICE_ROLE_KEY: string;
   OPENROUTER_API_KEY?: string;
+  MARKETINGX_CHEAP_MODEL?: string;
   INTEL_API_KEY?: string;
   INTEL_PROVIDER_URL?: string;
 };
@@ -368,6 +369,56 @@ app.patch("/api/ideas/:id", async (c) => {
 });
 
 // ---------- asset upload (extension screenshots) ----------
+// worker-safe vision QA — same prompt/model as the CLI pipeline scan, no node deps.
+// runs in the background right after upload so scans never wait for a manual pipeline run.
+async function visionQa(apiKey: string, model: string, imageBase64: string, mime: string) {
+  const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+    body: JSON.stringify({
+      model,
+      max_completion_tokens: 300,
+      response_format: { type: "json_object" },
+      messages: [
+        {
+          role: "system",
+          content:
+            "You analyze screenshots for a build-in-public posting tool. Respond with JSON only: " +
+            '{"readable": boolean, "secrets_visible": boolean, "notes": string, ' +
+            '"asset_type": "ui"|"terminal"|"error"|"graph"|"code"|"document"|"other", ' +
+            '"summary": string, "visible_text": string, "readability_score": number, "post_relevance": number}. ' +
+            "readable = text in the screenshot is legible at a glance. " +
+            "secrets_visible = any API keys, tokens, passwords, .env contents, private emails or internal hostnames are visible. " +
+            "summary = one sentence of what the screenshot shows. " +
+            "visible_text = the most important readable text, truncated. " +
+            "readability_score 0..1, post_relevance 0..1 = how useful as visual proof in a dev post.",
+        },
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "QA this screenshot." },
+            { type: "image_url", image_url: { url: `data:${mime};base64,${imageBase64}` } },
+          ],
+        },
+      ],
+    }),
+  });
+  if (!res.ok) throw new Error(`openrouter ${res.status}`);
+  const json = (await res.json()) as {
+    choices: Array<{ message: { content: string } }>;
+    usage?: { prompt_tokens?: number; completion_tokens?: number };
+  };
+  const raw = json.choices[0]?.message?.content ?? "";
+  const input = json.usage?.prompt_tokens ?? 0;
+  const output = json.usage?.completion_tokens ?? 0;
+  return { raw, costUsd: (input * 0.8 + output * 4.0) / 1e6 };
+}
+
+async function sha256Hex(bytes: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", bytes.buffer as ArrayBuffer);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 app.post("/api/assets", async (c) => {
   const body = await c.req.json().catch(() => null);
   const { project, image_base64, width, height } = (body ?? {}) as {
@@ -423,6 +474,51 @@ app.post("/api/assets", async (c) => {
     .select("id")
     .single();
   if (aErr) return err(c, aErr.message);
+
+  // scan immediately in the background — the CLI pipeline sweep remains as fallback
+  // for anything whose scan fails here. signed urls stay blocked until qa_at is set.
+  if (c.env.OPENROUTER_API_KEY) {
+    const scanTask = (async () => {
+      try {
+        const model = c.env.MARKETINGX_CHEAP_MODEL ?? "anthropic/claude-haiku-4.5";
+        const { raw, costUsd } = await visionQa(c.env.OPENROUTER_API_KEY as string, model, image_base64.replace(/\s/g, ""), "image/png");
+        const parsed = extractJsonObject(raw) as {
+          readable?: boolean; secrets_visible?: boolean; notes?: string;
+          asset_type?: string; summary?: string; visible_text?: string;
+          readability_score?: number; post_relevance?: number;
+        };
+        if (typeof parsed.readable !== "boolean" || typeof parsed.secrets_visible !== "boolean") return;
+        const contentHash = await sha256Hex(bytes);
+        await client.from("assets").update({
+          qa_readable: parsed.readable,
+          qa_secrets: parsed.secrets_visible,
+          qa_notes: String(parsed.notes ?? "").slice(0, 500),
+          qa_at: new Date().toISOString(),
+          content_hash: contentHash,
+        }).eq("id", asset.id);
+        await client.from("asset_analysis").upsert({
+          asset_id: asset.id,
+          asset_type: parsed.asset_type ?? "other",
+          summary: typeof parsed.summary === "string" ? parsed.summary.slice(0, 300) : null,
+          visible_text: typeof parsed.visible_text === "string" ? parsed.visible_text.slice(0, 500) : null,
+          contains_secret: parsed.secrets_visible,
+          readability_score: typeof parsed.readability_score === "number" ? parsed.readability_score : null,
+          post_relevance: typeof parsed.post_relevance === "number" ? parsed.post_relevance : null,
+          fingerprint: contentHash,
+        }, { onConflict: "asset_id" });
+        await client.from("model_runs").insert({
+          stage: "vision_qa", model, input_tokens: 0, output_tokens: 0, cost_usd: costUsd,
+        });
+      } catch {
+        // scan failure leaves qa_at null — the CLI pipeline sweep retries it later
+      }
+    })();
+    try {
+      (c as unknown as { executionCtx: { waitUntil: (p: Promise<unknown>) => void } }).executionCtx.waitUntil(scanTask);
+    } catch {
+      await scanTask; // non-worker runtime (tests) — just await it
+    }
+  }
 
   return c.json({ ok: true, asset_id: asset.id });
 });
