@@ -35,10 +35,15 @@ export async function captureScreen(): Promise<CaptureResult> {
   }
   const tmp = path.join(os.tmpdir(), `mx-shot-${Date.now()}.png`);
   try {
+    // powershell -Command pitfall: trailing arguments merge into the command text
+    // instead of binding to $args. the fix is a scriptblock invocation —
+    // & { ...script... } 'path' — where trailing args bind correctly.
+    const psPath = "'" + tmp.replace(/'/g, "''") + "'";
+    const cmd = "& { " + PS_SCRIPT + " } " + psPath;
     const sizeOut = await new Promise<string>((resolve, reject) => {
       execFile(
         "powershell",
-        ["-NoProfile", "-NonInteractive", "-Command", PS_SCRIPT, tmp],
+        ["-NoProfile", "-NonInteractive", "-Command", cmd],
         { timeout: 15_000 },
         (err, stdout) => (err ? reject(err) : resolve(stdout.trim()))
       );
