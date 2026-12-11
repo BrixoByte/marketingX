@@ -102,7 +102,7 @@ function SidebarContent({ session, onLogout, closeMenu, collapsed, openHelp }: {
   return (
     <div className="flex flex-col h-full">
       {/* logo */}
-      <div className={`h-16 flex items-center gap-2 border-b border-border ${collapsed ? "justify-center px-0" : "px-5"}`}>
+      <div className={`h-16 flex items-center gap-2 ${collapsed ? "justify-center px-0" : "px-5"}`}>
         <span className="w-6 h-6 rounded-control bg-accent grid place-items-center text-accent-fg text-xs font-semibold shrink-0">m</span>
         {!collapsed && <span className="font-semibold text-[15px] tracking-tight">marketingX</span>}
       </div>
