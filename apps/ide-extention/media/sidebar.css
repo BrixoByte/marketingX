@@ -603,3 +603,63 @@ body {
 .mx-moments-wrap summary { cursor: pointer; color: var(--vscode-descriptionForeground); }
 
 .mx-dot.err { background: var(--vscode-errorForeground); }
+
+/* ---- consistent icon action buttons ---- */
+.mx-act {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 26px;
+  border-radius: 5px;
+  border: 1px solid var(--vscode-panel-border);
+  background: transparent;
+  color: var(--vscode-descriptionForeground);
+  cursor: pointer;
+  padding: 0;
+}
+.mx-act svg { width: 14px; height: 14px; }
+.mx-act:hover { background: var(--vscode-toolbar-hoverBackground); color: var(--vscode-foreground); }
+.mx-act.ok { color: var(--vscode-testing-iconPassed); }
+.mx-act.ok:hover { background: var(--vscode-testing-iconPassed); color: var(--vscode-sideBar-background); }
+.mx-act.danger { color: var(--vscode-errorForeground); }
+.mx-act.danger:hover { background: var(--vscode-errorForeground); color: var(--vscode-sideBar-background); }
+.mx-act.accent { color: var(--vscode-textLink-foreground); }
+.mx-act.accent:hover { background: var(--vscode-textLink-foreground); color: var(--vscode-sideBar-background); }
+
+.mx-draft-actions {
+  display: flex;
+  flex-direction: row;
+  gap: 6px;
+  margin-top: 8px;
+}
+.mx-shot-actions { display: flex; gap: 6px; }
+
+/* ---- custom scrollbar: thin, themed, unobtrusive ---- */
+.mx-root::-webkit-scrollbar,
+.mx-root *::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.mx-root::-webkit-scrollbar-track,
+.mx-root *::-webkit-scrollbar-track {
+  background: transparent;
+}
+.mx-root::-webkit-scrollbar-thumb,
+.mx-root *::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--vscode-scrollbarSlider-background, #555) 60%, transparent);
+  border-radius: 4px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.mx-root::-webkit-scrollbar-thumb:hover,
+.mx-root *::-webkit-scrollbar-thumb:hover {
+  background: var(--vscode-scrollbarSlider-hoverBackground, #777);
+  border-radius: 4px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.mx-root, .mx-root * {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--vscode-scrollbarSlider-background, #555) 60%, transparent) transparent;
+}

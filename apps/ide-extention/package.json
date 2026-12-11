@@ -2,7 +2,7 @@
   "name": "marketingx",
   "displayName": "marketingX â€” build-in-public copilot",
   "description": "Tracks real dev activity in permitted projects and turns it into authentic X post drafts. Nothing is captured until you explicitly allow a project.",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "publisher": "marketingx",
   "private": true,
   "license": "MIT",

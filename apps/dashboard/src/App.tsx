@@ -72,12 +72,24 @@ function ExtensionIndicator({
     : `extension quiet — ${names} (last event ${lastSeen}). moments sync when a focus block closes.`;
 
   return (
-    <div className={`flex items-center gap-2 text-xs ${collapsed ? "justify-center" : ""}`} title={tip}>
-      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dot}`} aria-hidden="true" />
+    <div className={`text-xs space-y-1 ${collapsed ? "flex justify-center" : ""}`} title={tip}>
+      <div className="flex items-center gap-2">
+        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dot}`} aria-hidden="true" />
+        {!collapsed && (
+          <span className={connected ? "text-risk-low" : "text-faint"}>
+            {connected ? "extension connected" : "extension quiet"}
+          </span>
+        )}
+      </div>
       {!collapsed && (
-        <span className="text-faint truncate">
-          {connected ? "extension connected" : "extension quiet"}
-        </span>
+        <div className="pl-3.5 space-y-0.5">
+          {tracked.map((p) => (
+            <div key={p.project} className="text-faint truncate flex items-center gap-1.5" title={`${p.project} — ${p.status}${p.last_event_at ? ` — last event ${new Date(p.last_event_at).toLocaleString()}` : " — no events yet"}`}>
+              <span className={`w-1 h-1 rounded-full shrink-0 ${p.status === "tracked" ? "bg-risk-low" : "bg-risk-med"}`} aria-hidden="true" />
+              {p.project}
+            </div>
+          ))}
+        </div>
       )}
     </div>
   );

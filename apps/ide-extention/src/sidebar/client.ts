@@ -57,6 +57,9 @@ function relTime(iso: string | null): string {
   return `${Math.round(mins / 60)}h ago`;
 }
 
+const ICON_CHECK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;
+const ICON_X = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
+const ICON_NOTE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>`;
 const ICON_LOGOUT = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>`;
 const ICON_EXTERNAL = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/></svg>`;
 
@@ -140,24 +143,24 @@ function draftCard(g: DraftGroup, opts: { triage: boolean }): string {
       </div>
       <textarea class="mx-refine-input" data-draft="${d.id}" rows="2" maxlength="500" placeholder="${refineKind === "fact_context" ? "missing fact ya context likho — verified fact ki tarah treat hoga" : "angle ya tone correction — facts nahi badlenge"}"></textarea>
       <div class="mx-refine-actions">
-        <button class="mx-btn primary sm mx-refine-save" data-draft="${d.id}">save refinement</button>
+        <button class="mx-btn primary sm mx-refine-save" data-draft="${d.id}">save note</button>
+        <button class="mx-btn ghost sm mx-regen" data-draft="${d.id}" title="regenerate with saved notes — llm cost applies">regen${d.refinement_count > 0 ? ` (${d.refinement_count})` : ""}</button>
         <button class="mx-btn ghost sm mx-refine-cancel" data-draft="${d.id}">cancel</button>
       </div>
     </div>`;
   }
 
-  // actions
+  // actions: one row, icon-only, consistent styling.
+  // ready drafts: first icon becomes the open-in-X handoff (approve already happened).
   html += `<div class="mx-draft-actions">`;
   if (ready) {
-    html += `<button class="mx-btn accent sm mx-openinx" data-draft="${d.id}" title="opens x.com composer — you post manually">${ICON_EXTERNAL}open in X</button>`;
+    html += `<button class="mx-act accent mx-openinx" data-draft="${d.id}" title="open in X — composer khulega, post manually" aria-label="open in X">${ICON_EXTERNAL}</button>`;
   } else {
-    html += `<button class="mx-btn primary sm mx-approve" data-draft="${d.id}" title="shortcut: ${esc(state?.keys.approve ?? "a")}">approve</button>`;
+    html += `<button class="mx-act ok mx-approve" data-draft="${d.id}" title="approve (${esc(state?.keys.approve ?? "a")})" aria-label="approve">${ICON_CHECK}</button>`;
   }
   html += `
-    <button class="mx-btn ghost sm mx-regen" data-draft="${d.id}" title="regenerate with refinements (llm cost)">regen${d.refinement_count > 0 ? ` (${d.refinement_count})` : ""}</button>
-    <button class="mx-btn ghost sm mx-refine-open" data-draft="${d.id}" title="shortcut: ${esc(state?.keys.refine ?? "f")}">refine</button>
-    <button class="mx-btn ghost sm mx-snooze" data-draft="${d.id}" title="hide for 20h — shortcut: ${esc(state?.keys.snooze ?? "s")}">snooze</button>
-    <button class="mx-btn danger sm mx-reject" data-draft="${d.id}" title="shortcut: ${esc(state?.keys.reject ?? "r")}">reject</button>
+    <button class="mx-act mx-refine-open" data-draft="${d.id}" title="add note — fact ya angle correction (${esc(state?.keys.refine ?? "f")})" aria-label="add note">${ICON_NOTE}</button>
+    <button class="mx-act danger mx-reject" data-draft="${d.id}" title="reject (${esc(state?.keys.reject ?? "r")})" aria-label="reject">${ICON_X}</button>
   </div>`;
 
   if (opts.triage) {
@@ -203,13 +206,15 @@ function inboxSection(): string {
 function assetsSection(): string {
   if (!state?.inbox) return "";
   const assets = state.inbox.pending_assets;
-  if (assets.length === 0) return "";
   let html = `<div class="mx-inbox-head mx-shots-head">
-    <span class="mx-card-title">screenshots to review</span>
+    <span class="mx-card-title">screenshots</span>
     <span class="mx-count">${assets.length}</span>
     <button class="mx-iconbtn mx-shots-toggle" aria-label="toggle screenshots">${shotsOpen ? "▾" : "▸"}</button>
   </div>`;
   if (!shotsOpen) return html;
+  if (assets.length === 0) {
+    return html + `<div class="mx-empty">no screenshots pending — capture one with ctrl+alt+s at a milestone</div>`;
+  }
   html += `<div class="mx-shots">`;
   for (const a of assets) {
     const url = state.assetUrls[a.id];
@@ -226,8 +231,8 @@ function assetsSection(): string {
         ${a.qa_notes ? `<span class="mx-qa-notes" title="${esc(a.qa_notes)}">notes</span>` : ""}
       </div>
       <div class="mx-shot-actions">
-        <button class="mx-btn primary sm mx-shot-approve" data-asset="${a.id}">approve</button>
-        <button class="mx-btn danger sm mx-shot-reject" data-asset="${a.id}">reject</button>
+        <button class="mx-act ok mx-shot-approve" data-asset="${a.id}" title="approve screenshot" aria-label="approve screenshot">${ICON_CHECK}</button>
+        <button class="mx-act danger mx-shot-reject" data-asset="${a.id}" title="reject screenshot — deletes after 24h" aria-label="reject screenshot">${ICON_X}</button>
       </div>
     </div>`;
   }
@@ -278,23 +283,16 @@ function render() {
           <span class="mx-label">${statusLabel}</span>
           <button class="mx-switch" id="mx-toggle" role="switch" aria-checked="${tracking}" aria-label="toggle tracking" ${s.permission !== "tracked" && s.permission !== "paused" ? "disabled" : ""}></button>
         </div>
-        <div class="mx-project">${esc(s.project ?? "no folder open")}</div>
-        <div class="mx-health">
+        ${
+          s.queuePending > 0 || s.authExpired
+            ? `<div class="mx-health">
           ${s.queuePending > 0 ? `<span class="mx-health-item warn" title="moments waiting to sync">${s.queuePending} queued</span>` : ""}
-          <span class="mx-health-item" title="last successful sync">sync ${relTime(s.lastSyncAt)}</span>
           ${s.authExpired ? `<span class="mx-health-item err">auth expired — sign in again</span>` : ""}
-        </div>
+        </div>`
+            : ""
+        }
         ${s.permission === "never" ? `<button class="mx-btn ghost" id="mx-enable">enable tracking anyway</button>` : ""}
       </div>`;
-
-    // cadence chip
-    if (s.inbox) {
-      const c = s.inbox.cadence;
-      const full = c.bip_today >= c.bip_max;
-      html += `<div class="mx-cadence ${full ? "full" : ""}" title="build-in-public originals today — hard cap ${c.bip_max}/day. other categories are soft-capped, never blocked.">
-        bip ${c.bip_today}/${c.bip_max}${c.total_originals_today > c.bip_today ? ` · ${c.total_originals_today} total` : ""}
-      </div>`;
-    }
 
     // review inbox — the primary surface
     html += inboxSection();
@@ -383,13 +381,6 @@ function bind(_s: Snapshot) {
     btn.addEventListener("click", () => {
       send({ type: "rejectDraft", id: btn.dataset.draft! });
       if (triageMode) advanceTriage();
-    });
-  }
-  for (const btn of Array.from(document.querySelectorAll<HTMLButtonElement>(".mx-snooze"))) {
-    btn.addEventListener("click", () => {
-      snooze(btn.dataset.draft!);
-      if (triageMode) advanceTriage();
-      render();
     });
   }
   for (const btn of Array.from(document.querySelectorAll<HTMLButtonElement>(".mx-openinx"))) {
