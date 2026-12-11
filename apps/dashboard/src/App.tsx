@@ -147,12 +147,6 @@ function SidebarContent({ session, onLogout, closeMenu, collapsed, openHelp }: {
                 style={{ width: `${capPct}%` }}
               />
             </div>
-            <p className="text-xs text-faint">
-              build-in-public originals today
-              {typeof cap.total_originals_today === "number" && cap.total_originals_today !== (cap.bip_today ?? cap.originals_today) && (
-                <> · {cap.total_originals_today} total</>
-              )}
-            </p>
             {(cap.warnings ?? []).map((w) => (
               <p key={w} className="text-xs text-risk-med leading-snug">⚠ {w}</p>
             ))}
