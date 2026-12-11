@@ -1,6 +1,7 @@
 import { openRouterProvider, withFallback, runPipeline, qaScreenshot } from "@marketingx/llm";
+import { loadVoiceProfile } from "@marketingx/llm";
 import { scanText, blocksLlm } from "@marketingx/safety";
-import { trigramSimilarity } from "@marketingx/core";
+import { trigramSimilarity, resolveCategory } from "@marketingx/core";
 import { getSupabase } from "./supabase.js";
 
 // OpenRouter model ids — cheap model for understand/verify, better model for writing.
@@ -53,9 +54,29 @@ export async function processEvents(limit = 10) {
     .limit(200);
   const recentTexts = (recentDrafts ?? []).map((r) => r.text as string);
 
+  // voice profile: author's real posts from voice-profile.md + recent user-edited drafts
+  const voiceExamples = loadVoiceProfile();
+  const { data: editFeedback } = await sb
+    .from("feedback")
+    .select("draft_id, drafts(text)")
+    .eq("action", "edit")
+    .order("created_at", { ascending: false })
+    .limit(8);
+  const editedDrafts = (editFeedback ?? [])
+    .map((f) => (Array.isArray(f.drafts) ? f.drafts[0]?.text : (f.drafts as { text?: string } | null)?.text))
+    .filter((t): t is string => typeof t === "string" && t.length > 20);
+  if (voiceExamples.length > 0) console.log(`voice profile: ${voiceExamples.length} example posts loaded`);
+  if (editedDrafts.length > 0) console.log(`voice tuning: ${editedDrafts.length} edited draft(s) as style signal`);
+
   let draftsCreated = 0;
   for (const event of pending) {
     const text = JSON.stringify(event.payload);
+
+    // routine auto-capture noise (Devin session counters): skip without an LLM call
+    if ((event.payload as { kind?: string })?.kind === "devin_session_activity") {
+      await sb.from("post_candidates").insert({ event_id: event.id, type: "skip", facts: [], confidence: 0, status: "rejected" });
+      continue;
+    }
 
     // deterministic pre-LLM safety scan
     const scan = scanText(text);
@@ -71,11 +92,17 @@ export async function processEvents(limit = 10) {
       continue;
     }
 
-    const output = await runPipeline(understander, writer, verifier, {
-      source: event.source,
-      payload: event.payload,
-      project: event.project,
-    });
+    const output = await runPipeline(
+      understander,
+      writer,
+      verifier,
+      {
+        source: event.source,
+        payload: event.payload,
+        project: event.project,
+      },
+      { examples: voiceExamples, editedDrafts }
+    );
 
     // cost logging
     for (const run of output.runs) {
@@ -100,11 +127,13 @@ export async function processEvents(limit = 10) {
       continue;
     }
 
+    const category = resolveCategory(output.understanding);
     const { data: candidate, error: cErr } = await sb
       .from("post_candidates")
       .insert({
         event_id: event.id,
         type: output.understanding.type,
+        category,
         facts: output.understanding.facts,
         confidence: output.understanding.confidence,
         status: "drafted",
@@ -124,6 +153,7 @@ export async function processEvents(limit = 10) {
       }
       await sb.from("drafts").insert({
         candidate_id: candidate.id,
+        category,
         text: d.text,
         variant: d.variant,
         chars_weighted: d.chars_weighted,
@@ -148,12 +178,27 @@ export async function processEvents(limit = 10) {
       const mime = asset.storage_path.endsWith(".png") ? "image/png" : "image/jpeg";
       const { qa, costUsd } = await qaScreenshot(openrouterKey, CHEAP_MODEL, buf.toString("base64"), mime);
       if (qa) {
+        // content hash for duplicate detection — stable identity of the image itself
+        const { createHash } = await import("node:crypto");
+        const contentHash = createHash("sha256").update(buf).digest("hex");
         await sb.from("assets").update({
           qa_readable: qa.readable,
           qa_secrets: qa.secrets_visible,
           qa_notes: qa.notes,
           qa_at: new Date().toISOString(),
+          content_hash: contentHash,
         }).eq("id", asset.id);
+        // rich analysis row — gallery intelligence
+        await sb.from("asset_analysis").upsert({
+          asset_id: asset.id,
+          asset_type: qa.asset_type ?? "other",
+          summary: qa.summary ?? null,
+          visible_text: qa.visible_text ?? null,
+          contains_secret: qa.secrets_visible,
+          readability_score: qa.readability_score ?? null,
+          post_relevance: qa.post_relevance ?? null,
+          fingerprint: contentHash,
+        }, { onConflict: "asset_id" });
         await sb.from("model_runs").insert({
           stage: "vision_qa",
           model: CHEAP_MODEL,

@@ -11,7 +11,8 @@
     "@marketingx/core": "*",
     "@marketingx/x-intent": "*",
     "hono": "^4.6.0",
-    "@supabase/supabase-js": "^2.47.0"
+    "@supabase/supabase-js": "^2.47.0",
+    "@marketingx/intel": "*"
   },
   "devDependencies": {
     "typescript": "^5.7.0",

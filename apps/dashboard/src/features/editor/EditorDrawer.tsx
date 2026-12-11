@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import { weightedCharCount, cleanHashtag } from "@marketingx/core";
 import { buildIntentUrl } from "@marketingx/x-intent";
 import { api, type Draft } from "../../lib/api";
+import { useQuery as useAssetsQuery, useMutation as useAssetsMutation, useQueryClient as useAssetsQC } from "@tanstack/react-query";
 import { Button, useToast } from "../../components/ui";
 
 export function EditorDrawer({
@@ -19,6 +20,7 @@ export function EditorDrawer({
   const [text, setText] = useState("");
   const [hashtagsInput, setHashtagsInput] = useState("");
   const [note, setNote] = useState("");
+  const [firstReply, setFirstReply] = useState("got the resource? grab it here — free: [your-utm-link]");
   const [busy, setBusy] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
 
@@ -152,6 +154,31 @@ export function EditorDrawer({
           </div>
         </div>
 
+        <AttachedAssets draftId={draft.id} />
+
+        {draft.post_candidates?.type === "resource_drop" && (
+          <div className="border border-accent/40 rounded-md p-3 space-y-2 bg-accent/5">
+            <p className="text-sm font-medium">resource drop checklist</p>
+            <ul className="text-xs text-muted space-y-1 list-disc ml-4">
+              <li>main post = hook + benefit + audience. NO link in the post itself</li>
+              <li>after posting, paste the landing page link in the FIRST REPLY manually</li>
+              <li>link should have UTM tags, e.g. ?utm_source=x&utm_medium=first_reply</li>
+              <li>end the post with a real question — replies are manual, never automated</li>
+            </ul>
+            <div className="flex items-center gap-2 pt-1">
+              <input
+                value={firstReply}
+                onChange={(e) => setFirstReply(e.target.value)}
+                placeholder="first reply text — paste your UTM link here"
+                className="flex-1 border border-border rounded-md px-2 py-1.5 text-xs bg-bg"
+              />
+              <Button variant="ghost" onClick={() => { navigator.clipboard.writeText(firstReply); toast("first reply copied"); }}>
+                copy
+              </Button>
+            </div>
+          </div>
+        )}
+
         <div className="space-y-1">
           <label htmlFor="edit-note" className="text-sm font-medium">edit note (optional)</label>
           <input
@@ -174,3 +201,54 @@ export function EditorDrawer({
     document.body
   );
 }
+
+// ---------- attached assets strip ----------
+
+function AssetThumb({ assetId, onRemove }: { assetId: string; onRemove: () => void }) {
+  const { data } = useAssetsQuery({
+    queryKey: ["asset-url", assetId],
+    queryFn: () => api.assetUrl(assetId),
+    staleTime: 55 * 60_000,
+  });
+  return (
+    <div className="relative group w-20 h-14 rounded-control overflow-hidden border border-border shrink-0">
+      {data?.url ? (
+        <img src={data.url} alt="attached screenshot" className="w-full h-full object-cover" />
+      ) : (
+        <div className="w-full h-full animate-pulse bg-hover" />
+      )}
+      <button
+        onClick={onRemove}
+        aria-label="remove asset"
+        className="absolute top-0.5 right-0.5 p-0.5 rounded bg-black/60 text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+      >
+        <X size={10} />
+      </button>
+    </div>
+  );
+}
+
+function AttachedAssets({ draftId }: { draftId: string }) {
+  const qc = useAssetsQC();
+  const { data } = useAssetsQuery({
+    queryKey: ["draft-assets", draftId],
+    queryFn: () => api.draftAssets(draftId),
+  });
+  const unlink = useAssetsMutation({
+    mutationFn: (assetId: string) => api.unlinkAsset(draftId, assetId),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["draft-assets", draftId] }),
+  });
+  const links = data?.links ?? [];
+  if (links.length === 0) return null;
+  return (
+    <div className="space-y-1.5">
+      <p className="text-xs text-faint">attached screenshots ({links.length}) — remember: media is attached manually in the X composer</p>
+      <div className="flex gap-2 overflow-x-auto pb-1">
+        {links.map((l) => (
+          <AssetThumb key={l.asset_id} assetId={l.asset_id} onRemove={() => unlink.mutate(l.asset_id)} />
+        ))}
+      </div>
+    </div>
+  );
+}
+

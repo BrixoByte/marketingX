@@ -26,18 +26,56 @@ export const DevlogEvent = z.object({
 export type DevlogEvent = z.infer<typeof DevlogEvent>;
 
 // ---------- Understanding layer output ----------
-export const PostType = z.enum(["bug_story", "feature", "lesson", "poll", "demo", "skip"]);
+export const PostType = z.enum(["progress", "bug_story", "feature_shipped", "lesson", "decision", "demo", "failure", "milestone", "question_poll", "before_after", "resource_drop", "skip"]);
 export type PostType = z.infer<typeof PostType>;
+
+// ---------- Category model (cap/cadence policy) ----------
+// type = post shape; category = cap/cadence decision. See spec "Posting cadence + cap policy".
+export const PostCategory = z.enum(["build_in_public", "resource_growth", "community_engagement", "education_value", "authority_opinion"]);
+export type PostCategory = z.infer<typeof PostCategory>;
+
+export const PostFormat = z.enum(["original", "thread", "quote", "reply"]);
+export type PostFormat = z.infer<typeof PostFormat>;
+
+// deterministic type -> category fallback (spec mapping table).
+// the understand layer may override for edge cases (e.g. generic-educational `lesson`),
+// but anything it returns must be sanity-checked against this.
+const TYPE_CATEGORY: Record<string, PostCategory | null> = {
+  progress: "build_in_public",
+  bug_story: "build_in_public",
+  feature_shipped: "build_in_public",
+  lesson: "build_in_public",
+  decision: "build_in_public",
+  demo: "build_in_public",
+  failure: "build_in_public",
+  milestone: "build_in_public",
+  before_after: "build_in_public",
+  resource_drop: "resource_growth",
+  question_poll: "community_engagement",
+  skip: null,
+};
+
+export function categoryForType(type: string): PostCategory | null {
+  return TYPE_CATEGORY[type] ?? null;
+}
 
 export const Understanding = z.object({
   postworthy: z.boolean(),
   type: PostType,
+  category: PostCategory.optional(),
   facts: z.array(z.string()),
   user_impact: z.string().optional(),
   uncertainty: z.string().optional(),
   confidence: z.number().min(0).max(1),
 });
 export type Understanding = z.infer<typeof Understanding>;
+
+// resolve final category: LLM override if present, else deterministic type mapping
+export function resolveCategory(u: { type: string; category?: string }): PostCategory | null {
+  const parsed = PostCategory.safeParse(u.category);
+  if (parsed.success) return parsed.data;
+  return categoryForType(u.type);
+}
 
 // ---------- Draft ----------
 export const DraftStatus = z.enum(["needs_review", "ready", "rejected", "regenerate"]);
@@ -152,4 +190,10 @@ export function trigramSimilarity(a: string, b: string): number {
   let inter = 0;
   for (const x of sa) if (sb.has(x)) inter++;
   return inter / (sa.size + sb.size - inter);
+}
+
+// basic english rule: first letter of the post uppercase, rest of text untouched
+export function capitalizeFirst(text: string): string {
+  if (!text) return text;
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }

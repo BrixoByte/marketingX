@@ -5,6 +5,12 @@ export interface ScreenshotQa {
   readable: boolean;
   secrets_visible: boolean;
   notes: string;
+  // rich analysis (spec: gallery/asset intelligence)
+  asset_type?: "ui" | "terminal" | "error" | "graph" | "code" | "document" | "other";
+  summary?: string;
+  visible_text?: string;
+  readability_score?: number;
+  post_relevance?: number;
 }
 
 /**
@@ -27,10 +33,15 @@ export async function qaScreenshot(
       {
         role: "system",
         content:
-          "You QA screenshots for a build-in-public posting tool. Respond with JSON only: " +
-          '{"readable": boolean, "secrets_visible": boolean, "notes": string}. ' +
+          "You analyze screenshots for a build-in-public posting tool. Respond with JSON only: " +
+          '{"readable": boolean, "secrets_visible": boolean, "notes": string, ' +
+          '"asset_type": "ui"|"terminal"|"error"|"graph"|"code"|"document"|"other", ' +
+          '"summary": string, "visible_text": string, "readability_score": number, "post_relevance": number}. ' +
           "readable = text in the screenshot is legible at a glance. " +
-          "secrets_visible = any API keys, tokens, passwords, .env contents, private emails or internal hostnames are visible.",
+          "secrets_visible = any API keys, tokens, passwords, .env contents, private emails or internal hostnames are visible. " +
+          "summary = one sentence of what the screenshot shows. " +
+          "visible_text = the most important readable text, truncated. " +
+          "readability_score 0..1, post_relevance 0..1 = how useful as visual proof in a dev post.",
       },
       {
         role: "user",
@@ -49,7 +60,16 @@ export async function qaScreenshot(
   try {
     const parsed = extractJson(raw) as Partial<ScreenshotQa>;
     if (typeof parsed?.readable === "boolean" && typeof parsed?.secrets_visible === "boolean") {
-      qa = { readable: parsed.readable, secrets_visible: parsed.secrets_visible, notes: String(parsed.notes ?? "") };
+      qa = {
+        readable: parsed.readable,
+        secrets_visible: parsed.secrets_visible,
+        notes: String(parsed.notes ?? ""),
+        asset_type: parsed.asset_type,
+        summary: typeof parsed.summary === "string" ? parsed.summary.slice(0, 300) : undefined,
+        visible_text: typeof parsed.visible_text === "string" ? parsed.visible_text.slice(0, 500) : undefined,
+        readability_score: typeof parsed.readability_score === "number" ? parsed.readability_score : undefined,
+        post_relevance: typeof parsed.post_relevance === "number" ? parsed.post_relevance : undefined,
+      };
     }
   } catch {
     qa = null;

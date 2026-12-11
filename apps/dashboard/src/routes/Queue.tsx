@@ -14,7 +14,7 @@ export default function Queue() {
   const qc = useQueryClient();
   const toast = useToast();
   const [statusTab, setStatusTab] = useState<string | undefined>(undefined);
-  const [focusedIdx, setFocusedIdx] = useState(0);
+  const [focusedIdx, setFocusedIdx] = useState(-1);
   const [editing, setEditing] = useState<Draft | null>(null);
   const [openInXDraft, setOpenInXDraft] = useState<Draft | null>(null);
   // chosen variant per candidate — sibling is muted, never deleted
@@ -88,7 +88,7 @@ export default function Queue() {
 
   const shortcuts: QueueShortcuts = useMemo(
     () => ({
-      move: (dir) => setFocusedIdx((i) => Math.max(0, Math.min(flatDrafts.length - 1, i + dir))),
+      move: (dir) => setFocusedIdx((i) => (i === -1 ? 0 : Math.max(0, Math.min(flatDrafts.length - 1, i + dir)))),
       approve: () => focused && approveMut.mutate(focused.id),
       edit: () => focused && setEditing(focused),
       reject: () => focused && rejectMut.mutate({ id: focused.id }),
@@ -99,7 +99,7 @@ export default function Queue() {
   useQueueShortcutRegistration(shortcuts);
 
   useEffect(() => {
-    setFocusedIdx(0);
+    setFocusedIdx(-1);
   }, [statusTab]);
 
   const tabs: Array<[string | undefined, string]> = [
@@ -151,7 +151,7 @@ export default function Queue() {
             <h2 className="text-xs uppercase tracking-[0.04em] text-faint mb-2">
               {variants.length} variant{variants.length > 1 ? "s" : ""} — pick one
             </h2>
-            <div className="grid gap-4 lg:grid-cols-2">
+            <div className="grid gap-4 lg:grid-cols-2 items-start">
               {variants.map((d) => (
                 <DraftCard
                   key={d.id}

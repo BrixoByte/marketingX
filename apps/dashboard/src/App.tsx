@@ -5,10 +5,18 @@ import type { Session } from "@supabase/supabase-js";
 import { supabase } from "./lib/supabase";
 import { api } from "./lib/api";
 import { ToastProvider, Button, Skeleton } from "./components/ui";
-import { LogOut, Menu as MenuIcon, CircleHelp, LayoutDashboard, FileText, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { LogOut, Menu as MenuIcon, CircleHelp, LayoutDashboard, FileText, DollarSign, PanelLeftClose, PanelLeftOpen, Images, TrendingUp, Mic, Lightbulb, ShieldCheck, Radar as RadarLucide, MessageSquarePlus } from "lucide-react";
 import { ShortcutsHelp, useGlobalShortcuts } from "./features/shortcuts";
 import Login from "./routes/Login";
 import Queue from "./routes/Queue";
+import Costs from "./routes/Costs";
+import Gallery from "./routes/Gallery";
+import Performance from "./routes/Performance";
+import Voice from "./routes/Voice";
+import Ideas from "./routes/Ideas";
+import Privacy from "./routes/Privacy";
+import Radar from "./routes/Radar";
+import Engage from "./routes/Engage";
 import Dashboard from "./routes/Dashboard";
 
 const queryClient = new QueryClient({
@@ -18,6 +26,14 @@ const queryClient = new QueryClient({
 const NAV = [
   { to: "/", label: "dashboard", end: true, icon: LayoutDashboard },
   { to: "/posts", label: "posts", icon: FileText },
+  { to: "/gallery", label: "gallery", icon: Images },
+  { to: "/performance", label: "performance", icon: TrendingUp },
+  { to: "/voice", label: "voice", icon: Mic },
+  { to: "/ideas", label: "ideas", icon: Lightbulb },
+  { to: "/radar", label: "radar", icon: RadarLucide },
+  { to: "/engage", label: "engage", icon: MessageSquarePlus },
+  { to: "/privacy", label: "privacy", icon: ShieldCheck },
+  { to: "/costs", label: "costs", icon: DollarSign },
 ] as const;
 
 
@@ -31,9 +47,46 @@ function useTheme() {
   return { theme, apply };
 }
 
+function ExtensionIndicator({
+  projects,
+  collapsed,
+}: {
+  projects: { project: string; status: string; last_event_at: string | null }[];
+  collapsed: boolean;
+}) {
+  const tracked = projects.filter((p) => p.status === "tracked" || p.status === "paused");
+  if (tracked.length === 0) return null;
+
+  // freshest signal across tracked projects
+  const times = tracked.map((p) => (p.last_event_at ? new Date(p.last_event_at).getTime() : 0));
+  const latest = Math.max(...times);
+  const ageMin = latest > 0 ? (Date.now() - latest) / 60_000 : Infinity;
+  const connected = ageMin < 30; // a focus block closes at most every 25 min
+  const warm = !connected && ageMin < 60 * 24;
+
+  const dot = connected ? "bg-risk-low" : warm ? "bg-risk-med" : "bg-faint";
+  const names = tracked.map((p) => p.project).join(", ");
+  const lastSeen = latest > 0 ? new Date(latest).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "never";
+  const tip = connected
+    ? `extension connected — ${names} (last moment ${lastSeen})`
+    : `extension quiet — ${names} (last event ${lastSeen}). moments sync when a focus block closes.`;
+
+  return (
+    <div className={`flex items-center gap-2 text-xs ${collapsed ? "justify-center" : ""}`} title={tip}>
+      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dot}`} aria-hidden="true" />
+      {!collapsed && (
+        <span className="text-faint truncate">
+          {connected ? "extension connected" : "extension quiet"}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function SidebarContent({ session, onLogout, closeMenu, collapsed, openHelp }: { session: Session; onLogout: () => void; closeMenu?: () => void; collapsed?: boolean; openHelp?: () => void }) {
   const { theme, apply } = useTheme();
   const { data: cap } = useQuery({ queryKey: ["daily-cap"], queryFn: api.dailyCap, refetchInterval: 30_000 });
+  const { data: extStatus } = useQuery({ queryKey: ["ext-status"], queryFn: api.extensionStatus, refetchInterval: 30_000 });
   const capFull = cap ? cap.originals_today >= cap.max : false;
   const capPct = cap ? Math.min(100, (cap.originals_today / cap.max) * 100) : 0;
 
@@ -69,12 +122,14 @@ function SidebarContent({ session, onLogout, closeMenu, collapsed, openHelp }: {
 
       {/* bottom block */}
       <div className={`pb-4 space-y-4 ${collapsed ? "px-2" : "px-4"}`}>
+        <ExtensionIndicator projects={extStatus?.projects ?? []} collapsed={collapsed ?? false} />
+
         {cap && !collapsed && (
           <div className="bg-raised border border-border rounded-control p-3 space-y-2">
             <div className="flex justify-between items-baseline">
-              <span className="text-xs text-faint uppercase tracking-wide">daily cap</span>
+              <span className="text-xs text-faint uppercase tracking-wide">BIP cap</span>
               <span className={`text-xs tabular-nums ${capFull ? "text-risk-med" : "text-muted"}`}>
-                {cap.originals_today} / {cap.max}
+                {cap.bip_today ?? cap.originals_today} / {cap.max}
               </span>
             </div>
             <div className="h-1 rounded-full bg-hover overflow-hidden">
@@ -83,7 +138,15 @@ function SidebarContent({ session, onLogout, closeMenu, collapsed, openHelp }: {
                 style={{ width: `${capPct}%` }}
               />
             </div>
-            <p className="text-xs text-faint">originals today</p>
+            <p className="text-xs text-faint">
+              build-in-public originals today
+              {typeof cap.total_originals_today === "number" && cap.total_originals_today !== (cap.bip_today ?? cap.originals_today) && (
+                <> · {cap.total_originals_today} total</>
+              )}
+            </p>
+            {(cap.warnings ?? []).map((w) => (
+              <p key={w} className="text-xs text-risk-med leading-snug">⚠ {w}</p>
+            ))}
           </div>
         )}
 
@@ -173,10 +236,22 @@ function Shell({ session, onLogout }: { session: Session; onLogout: () => void }
       {/* content */}
       <div className={`flex flex-col min-h-screen transition-[padding] duration-200 ${collapsed ? "md:pl-16" : "md:pl-60"}`}>
 
-        <main className="flex-1 w-full max-w-[960px] mx-auto p-4 sm:p-6">
+        <main className="flex-1 w-full max-w-[960px] mx-auto p-4 pt-14 sm:p-6">
           <Routes>
             <Route path="/" element={<Dashboard />} />
             <Route path="/posts" element={<Queue />} />
+            <Route path="/costs" element={<Costs />} />
+            <Route path="/gallery" element={<Gallery />} />
+            <Route path="/performance" element={<Performance />} />
+            <Route path="/voice" element={<Voice />} />
+            <Route path="/ideas" element={<Ideas />} />
+            <Route path="/privacy" element={<Privacy />} />
+            <Route path="/radar" element={<Navigate to="/radar/swipe" replace />} />
+            <Route path="/radar/swipe" element={<Radar tab="swipe" />} />
+            <Route path="/radar/feed" element={<Radar tab="feed" />} />
+            <Route path="/radar/accounts" element={<Radar tab="accounts" />} />
+            <Route path="/radar/patterns" element={<Radar tab="patterns" />} />
+            <Route path="/engage" element={<Engage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </main>

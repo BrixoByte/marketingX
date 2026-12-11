@@ -1,0 +1,121 @@
+{
+  "name": "marketingx",
+  "displayName": "marketingX â€” build-in-public copilot",
+  "description": "Tracks real dev activity in permitted projects and turns it into authentic X post drafts. Nothing is captured until you explicitly allow a project.",
+  "version": "0.4.0",
+  "publisher": "marketingx",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "marketingx",
+          "title": "marketingX",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "marketingx": [
+        {
+          "id": "marketingx.panel",
+          "name": "Capture",
+          "type": "webview"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "marketingx.focus",
+        "title": "marketingX: Open Capture Panel"
+      },
+      {
+        "command": "marketingx.connect",
+        "title": "marketingX: Connect Account"
+      },
+      {
+        "command": "marketingx.captureNote",
+        "title": "marketingX: Capture Note"
+      },
+      {
+        "command": "marketingx.pause",
+        "title": "marketingX: Pause / Resume Tracking"
+      },
+      {
+        "command": "marketingx.projectPermission",
+        "title": "marketingX: Change Project Tracking Permission"
+      },
+      {
+        "command": "marketingx.openDashboard",
+        "title": "marketingX: Open Dashboard"
+      },
+      {
+        "command": "marketingx.captureScreenshot",
+        "title": "marketingX: Capture Screenshot"
+      }
+    ],
+    "configuration": {
+      "title": "marketingX",
+      "properties": {
+        "marketingx.apiBaseUrl": {
+          "type": "string",
+          "default": "https://marketingx-api.mentariq-app.workers.dev",
+          "description": "marketingX API base URL"
+        },
+        "marketingx.supabaseUrl": {
+          "type": "string",
+          "default": "https://wcnzhzxatawracgdjano.supabase.co",
+          "description": "Supabase project URL"
+        },
+        "marketingx.supabaseAnonKey": {
+          "type": "string",
+          "default": "sb_publishable_Jj481R8lwPxlwol45gM6UQ_ZFRfFUle",
+          "description": "Supabase publishable (anon) key â€” safe for client use"
+        },
+        "marketingx.focusBlockMinutes": {
+          "type": "number",
+          "default": 25,
+          "description": "Focus block length in minutes â€” moments are aggregated per block"
+        },
+        "marketingx.autoScreenshots": {
+          "type": "boolean",
+          "default": true,
+          "description": "auto-capture a screenshot at milestones (tests green, deploy success, errors resolved)"
+        }
+      }
+    },
+    "keybindings": [
+      {
+        "command": "marketingx.captureScreenshot",
+        "key": "ctrl+alt+s",
+        "mac": "cmd+alt+s",
+        "when": "editorTextFocus"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --sourcemap && esbuild src/sidebar/client.ts --bundle --outfile=media/sidebar.js --format=iife --platform=browser --minify",
+    "watch": "npm run build -- --watch",
+    "typecheck": "tsc --noEmit",
+    "package": "npm run build && vsce package --no-dependencies -o marketingx.vsix",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/vscode": "^1.96.0",
+    "@vscode/vsce": "^3.2.2",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.7.0"
+  }
+}

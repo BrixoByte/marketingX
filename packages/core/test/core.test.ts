@@ -93,3 +93,24 @@ describe("containsBannedPhrase", () => {
     expect(containsBannedPhrase("spent 2 hours on a dumb bug")).toBeNull();
   });
 });
+
+describe("category model", () => {
+  it("maps types to categories per spec table", async () => {
+    const { categoryForType } = await import("../src/index.js");
+    expect(categoryForType("bug_story")).toBe("build_in_public");
+    expect(categoryForType("progress")).toBe("build_in_public");
+    expect(categoryForType("resource_drop")).toBe("resource_growth");
+    expect(categoryForType("question_poll")).toBe("community_engagement");
+    expect(categoryForType("skip")).toBeNull();
+  });
+
+  it("resolveCategory prefers valid LLM override", async () => {
+    const { resolveCategory } = await import("../src/index.js");
+    // a generic-educational lesson reclassified by the model
+    expect(resolveCategory({ type: "lesson", category: "education_value" })).toBe("education_value");
+    // invalid/missing category falls back to type mapping
+    expect(resolveCategory({ type: "lesson" })).toBe("build_in_public");
+    expect(resolveCategory({ type: "lesson", category: "nonsense" })).toBe("build_in_public");
+    expect(resolveCategory({ type: "resource_drop" })).toBe("resource_growth");
+  });
+});

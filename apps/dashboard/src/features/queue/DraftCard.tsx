@@ -63,6 +63,14 @@ export function DraftCard({
 
   const facts = draft.post_candidates?.facts ?? [];
   const type = draft.post_candidates?.type ?? "unknown";
+  const category = draft.category ?? draft.post_candidates?.category ?? null;
+  const CATEGORY_LABELS: Record<string, string> = {
+    build_in_public: "BIP",
+    resource_growth: "resource",
+    community_engagement: "community",
+    education_value: "education",
+    authority_opinion: "opinion",
+  };
   const openable = draft.status === "ready" || draft.status === "manual_opened";
   const riskTone = draft.risk === "low" ? "low" : draft.risk === "medium" ? "med" : "high";
 
@@ -71,9 +79,9 @@ export function DraftCard({
       aria-label={`draft variant ${draft.variant}`}
       aria-current={focused}
       onClick={onPick}
-      className={`bg-raised border rounded-card p-5 space-y-3 cursor-pointer ${
+      className={`bg-raised border rounded-card p-5 space-y-3 cursor-pointer h-full flex flex-col ${
         muted ? "opacity-60" : ""
-      } ${chosen || focused ? "border-accent/60" : "border-border"}`}
+      } ${chosen ? "border-accent/60" : "border-border"} ${focused && !chosen ? "ring-1 ring-accent/40" : ""}`}
     >
       {/* meta row: dot-labels only, no duplicate info */}
       <div className="flex items-center gap-3 text-xs flex-wrap">
@@ -81,6 +89,16 @@ export function DraftCard({
           {draft.risk} risk
         </StatusDot>
         <span className="text-faint">{type} · v{draft.variant}</span>
+        {category && (
+          <span
+            title={`category: ${category} — decides cap/cadence policy`}
+            className={`px-1.5 py-0.5 rounded text-[10px] uppercase tracking-wide font-medium ${
+              category === "build_in_public" ? "bg-accent/15 text-accent-ink" : "bg-hover text-muted"
+            }`}
+          >
+            {CATEGORY_LABELS[category] ?? category}
+          </span>
+        )}
         {chosen && (
           <StatusDot tone="accent">picked</StatusDot>
         )}
@@ -90,7 +108,7 @@ export function DraftCard({
         </span>
       </div>
 
-      <p className="whitespace-pre-wrap leading-relaxed text-ink">{draft.text}</p>
+      <p className="whitespace-pre-wrap leading-relaxed text-ink min-h-[6rem]">{draft.text}</p>
 
       {duplicate && (
         <p className="text-xs text-risk-med" role="alert">
@@ -101,7 +119,7 @@ export function DraftCard({
       {facts.length > 0 && (
         <details className="text-xs text-muted">
           <summary className="cursor-pointer select-none hover:text-ink">source facts ({facts.length})</summary>
-          <ul className="list-disc ml-4 mt-1 space-y-0.5">
+          <ul className="list-disc ml-4 mt-1 space-y-0.5 max-h-28 overflow-y-auto pr-1">
             {facts.map((f, i) => (
               <li key={i}>{f}</li>
             ))}
@@ -110,8 +128,7 @@ export function DraftCard({
       )}
 
       {/* one primary action; ghost icon actions; reject visible as danger ghost. hidden when not chosen */}
-      {!muted && (
-      <div className="flex items-center gap-1 pt-1" onClick={(e) => e.stopPropagation()}>
+      <div className="flex flex-wrap items-center gap-1 pt-1 mt-auto [&_button]:whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
         {openable ? (
           <Button
             variant="primary"
@@ -163,7 +180,6 @@ export function DraftCard({
           </span>
         </Button>
       </div>
-      )}
     </article>
   );
 }

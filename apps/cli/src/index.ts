@@ -190,4 +190,22 @@ program
     console.log("\ntip: run `devlog process` then review drafts in the dashboard");
   });
 
+program
+  .command("voice")
+  .description("Check your voice profile (paste real posts in voice-profile.md)")
+  .action(async () => {
+    const { loadVoiceProfile } = await import("@marketingx/llm");
+    const examples = loadVoiceProfile();
+    if (examples.length === 0) {
+      console.log("voice-profile.md is empty or missing.");
+      console.log("paste 15-30 of your real past X posts there (blank line between posts).");
+      console.log("the pipeline will then draft in YOUR voice instead of generic dev voice.");
+      return;
+    }
+    console.log(`voice profile: ${examples.length} posts loaded`);
+    console.log(`avg length: ${Math.round(examples.reduce((s, e) => s + e.length, 0) / examples.length)} chars`);
+    console.log("\nsample (first post):");
+    console.log(examples[0].slice(0, 140) + (examples[0].length > 140 ? "…" : ""));
+  });
+
 program.parse();

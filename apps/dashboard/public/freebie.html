@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>free resource — marketingX</title>
+  <style>
+    * { margin: 0; box-sizing: border-box; }
+    body { font-family: Inter, system-ui, sans-serif; background: #0e0e10; color: #f4f4f5; min-height: 100vh; display: grid; place-items: center; padding: 20px; }
+    .card { max-width: 420px; width: 100%; background: #18181b; border: 1px solid #2a2a30; border-radius: 12px; padding: 32px; }
+    h1 { font-size: 22px; font-weight: 600; margin-bottom: 8px; }
+    p { color: #a1a1aa; font-size: 14px; line-height: 1.6; margin-bottom: 20px; }
+    input { width: 100%; background: #0e0e10; border: 1px solid #2a2a30; border-radius: 8px; padding: 10px 12px; color: #f4f4f5; font-size: 14px; margin-bottom: 12px; }
+    input:focus { outline: 2px solid #c6f36b; outline-offset: 1px; }
+    button { width: 100%; background: #c6f36b; color: #0e0e10; border: none; border-radius: 8px; padding: 11px; font-size: 14px; font-weight: 600; cursor: pointer; }
+    button:hover { background: #d4f78a; }
+    .fine { font-size: 12px; color: #71717a; margin-top: 12px; margin-bottom: 0; }
+    #result { display: none; margin-top: 16px; padding: 12px; background: #1f1f23; border-radius: 8px; font-size: 14px; }
+    #result a { color: #c6f36b; word-break: break-all; }
+    .err { color: #f87171; font-size: 13px; margin-top: 8px; display: none; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1 id="title">free build-in-public resource</h1>
+    <p id="desc">enter your email and get instant access. one email, no spam — unsubscribe anytime.</p>
+    <form id="form">
+      <input type="email" id="email" placeholder="you@example.com" required autocomplete="email" />
+      <button type="submit">get the resource</button>
+    </form>
+    <p class="err" id="err">something went wrong — try again</p>
+    <div id="result"></div>
+    <p class="fine">your email is stored only to send you this resource and occasional updates.</p>
+  </div>
+  <script>
+    // CONFIG: edit these two for each resource you drop
+    const RESOURCE_URL = "https://example.com/your-resource";   // actual resource/download link
+    const RESOURCE_NAME = "default";                            // tracking name
+    const API = "https://marketingx-api.mentariq-app.workers.dev";
+
+    const params = new URLSearchParams(location.search);
+    document.getElementById("form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const email = document.getElementById("email").value;
+      try {
+        const res = await fetch(API + "/api/public/lead", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            email,
+            resource: RESOURCE_NAME,
+            utm_source: params.get("utm_source"),
+            utm_medium: params.get("utm_medium"),
+            utm_campaign: params.get("utm_campaign"),
+          }),
+        });
+        if (!res.ok) throw new Error();
+        const r = document.getElementById("result");
+        r.style.display = "block";
+        r.innerHTML = "you're in — here is your resource:<br><a href='" + RESOURCE_URL + "' target='_blank' rel='noopener'>" + RESOURCE_URL + "</a>";
+        document.getElementById("form").style.display = "none";
+      } catch {
+        document.getElementById("err").style.display = "block";
+      }
+    });
+  </script>
+</body>
+</html>
