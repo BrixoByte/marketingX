@@ -839,13 +839,28 @@ app.post("/api/tracked-projects", async (c) => {
   return c.json({ ok: true, project: data });
 });
 
+// lightweight liveness ping from the extension — not an event, never enters the pipeline
+app.post("/api/extension-heartbeat", async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const project = typeof body?.project === "string" ? body.project : null;
+  if (!project) return err(c, "project required", 400);
+  const userId = c.get("userId") as string;
+  const { error: upErr } = await sb(c)
+    .from("tracked_projects")
+    .update({ last_seen_at: new Date().toISOString() })
+    .eq("user_id", userId)
+    .eq("project", project);
+  if (upErr) return err(c, upErr.message);
+  return c.json({ ok: true });
+});
+
 // ---------- extension connection status (dashboard indicator) ----------
 app.get("/api/extension-status", async (c) => {
   const userId = c.get("userId") as string;
   const client = sb(c);
   const { data: projects } = await client
     .from("tracked_projects")
-    .select("project, status")
+    .select("project, status, last_seen_at")
     .eq("user_id", userId);
   // latest event per project — events carry the project name in the project column
   const { data: events } = await client
@@ -862,6 +877,7 @@ app.get("/api/extension-status", async (c) => {
       project: p.project,
       status: p.status,
       last_event_at: lastSeen[p.project] ?? null,
+      last_seen_at: (p as { last_seen_at?: string | null }).last_seen_at ?? null,
     })),
   });
 });

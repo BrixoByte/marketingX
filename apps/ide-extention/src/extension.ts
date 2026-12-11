@@ -118,6 +118,16 @@ export async function activate(context: vscode.ExtensionContext) {
     refreshUi();
   };
 
+  // ---------- connectivity heartbeat — liveness signal for the dashboard indicator ----------
+  // moments can legitimately take 25+ min to surface, so events alone can't mean "connected".
+  const sendHeartbeat = () => {
+    if (!connected || !project) return;
+    if (permissions.current() === "never") return;
+    void apiCall(auth, "POST", "/api/extension-heartbeat", { project }).catch(() => {});
+  };
+  const heartbeatTimer = setInterval(sendHeartbeat, 10 * 60_000);
+  context.subscriptions.push({ dispose: () => clearInterval(heartbeatTimer) });
+
   // ---------- centered popup flows ----------
   const runSignIn = async () => {
     const em = await promptLoginEmail();
@@ -132,6 +142,7 @@ export async function activate(context: vscode.ExtensionContext) {
     connected = true;
     email = await auth.email();
     vscode.window.showInformationMessage("marketingX: signed in");
+    sendHeartbeat();
     if (permissions.current() === "unknown" && project) void runConsent();
     void queue.flush(auth).then((sent2) => {
       if (sent2 > 0) {
@@ -494,6 +505,7 @@ export async function activate(context: vscode.ExtensionContext) {
     if (permissions.current() === "unknown" && project) {
       setTimeout(() => void runConsent(), 3000); // let the editor settle first
     }
+    sendHeartbeat();
     void refreshInbox(false);
   }
   refreshUi();

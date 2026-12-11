@@ -51,16 +51,19 @@ function ExtensionIndicator({
   projects,
   collapsed,
 }: {
-  projects: { project: string; status: string; last_event_at: string | null }[];
+  projects: { project: string; status: string; last_event_at: string | null; last_seen_at?: string | null }[];
   collapsed: boolean;
 }) {
   const tracked = projects.filter((p) => p.status === "tracked" || p.status === "paused");
   if (tracked.length === 0) return null;
 
-  // binary per-project state: an event within 30 min means the local extension is live
-  // (a focus block closes at most every 25 min). anything older = not connected.
-  const isLive = (p: (typeof tracked)[number]) =>
-    p.last_event_at !== null && Date.now() - new Date(p.last_event_at).getTime() < 30 * 60_000;
+  // binary per-project state: the extension heartbeats every 10 min while signed in —
+  // a heartbeat within 15 min means connected. falls back to events for older extension versions.
+  const isLive = (p: (typeof tracked)[number]) => {
+    const seen = p.last_seen_at ? Date.now() - new Date(p.last_seen_at).getTime() < 15 * 60_000 : false;
+    const ev = p.last_event_at !== null && Date.now() - new Date(p.last_event_at).getTime() < 30 * 60_000;
+    return seen || ev;
+  };
   const live = tracked.filter(isLive);
 
   if (collapsed) {
@@ -73,7 +76,7 @@ function ExtensionIndicator({
 
   if (live.length === 0) {
     return (
-      <div className="flex items-center gap-2 text-xs" title="extension not connected — koi project se 30+ min mein koi moment nahi aaya">
+      <div className="flex items-center gap-2 text-xs" title="extension not connected — koi project se 15+ min mein heartbeat nahi aaya">
         <span className="w-2 h-2 rounded-full shrink-0 bg-risk-high" aria-hidden="true" />
         <span className="text-risk-high">not connected</span>
       </div>
@@ -83,7 +86,7 @@ function ExtensionIndicator({
   return (
     <div className="space-y-1">
       {live.map((p) => (
-        <div key={p.project} className="flex items-center gap-2 text-xs" title={`extension connected — last event ${p.last_event_at ? new Date(p.last_event_at).toLocaleTimeString() : ""}`}>
+        <div key={p.project} className="flex items-center gap-2 text-xs" title={`extension connected — last seen ${p.last_seen_at ? new Date(p.last_seen_at).toLocaleTimeString() : "—"}`}>
           <span className="w-2 h-2 rounded-full shrink-0 bg-risk-low animate-pulse" aria-hidden="true" />
           <span className="text-muted truncate">{p.project}</span>
         </div>
