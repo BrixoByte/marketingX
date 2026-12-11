@@ -80,7 +80,7 @@ export class ApiError extends Error {
   }
 }
 
-const BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "";
+const BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "https://marketingx-api.mentariq-app.workers.dev";
 
 async function req<T>(path: string, schema: z.ZodType<T, z.ZodTypeDef, unknown>, init?: RequestInit): Promise<T> {
   const headers: Record<string, string> = { "content-type": "application/json" };
