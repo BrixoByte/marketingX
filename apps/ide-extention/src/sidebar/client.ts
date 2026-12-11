@@ -151,12 +151,13 @@ function draftCard(g: DraftGroup, opts: { triage: boolean }): string {
   }
 
   // actions: one row, icon-only, consistent styling.
-  // ready drafts: first icon becomes the open-in-X handoff (approve already happened).
+  // review-only surface: approve sends the draft to the dashboard queue (ready);
+  // posting happens from the dashboard — no open-in-X here.
   html += `<div class="mx-draft-actions">`;
   if (ready) {
-    html += `<button class="mx-act accent mx-openinx" data-draft="${d.id}" title="open in X — composer khulega, post manually" aria-label="open in X">${ICON_EXTERNAL}</button>`;
+    html += `<span class="mx-ready-note" title="approved — dashboard queue mein hai, wahan se post karo">ready ✓</span>`;
   } else {
-    html += `<button class="mx-act ok mx-approve" data-draft="${d.id}" title="approve (${esc(state?.keys.approve ?? "a")})" aria-label="approve">${ICON_CHECK}</button>`;
+    html += `<button class="mx-act ok mx-approve" data-draft="${d.id}" title="approve — dashboard queue mein chala jayega (${esc(state?.keys.approve ?? "a")})" aria-label="approve">${ICON_CHECK}</button>`;
   }
   html += `
     <button class="mx-act mx-refine-open" data-draft="${d.id}" title="add note — fact ya angle correction (${esc(state?.keys.refine ?? "f")})" aria-label="add note">${ICON_NOTE}</button>

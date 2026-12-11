@@ -663,3 +663,9 @@ body {
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--vscode-scrollbarSlider-background, #555) 60%, transparent) transparent;
 }
+
+.mx-ready-note {
+  font-size: 10.5px;
+  color: var(--vscode-testing-iconPassed);
+  padding: 4px 6px;
+}

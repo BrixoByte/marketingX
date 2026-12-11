@@ -1149,7 +1149,7 @@ Honest notes:
 - [x] v8 realtime polish: visible-only smart polling (45s) — sidebar hidden = zero background traffic. Realtime/SSE skipped (polling sufficient for single user)
 - [x] v8 smart notifications: batched draft-ready alert (ek notification chahe kitne drafts), quietHoursStart/End settings, moments par koi notification nahi
 - [x] v8 triage mode: one-card-at-a-time + position counter + auto-advance; reject par native undo snackbar (server-side unreject endpoint)
-- [x] v8 Open-in-X handoff: ready drafts par open-in-X button — server intent flow, manual post, 429 BIP cap message surfaces
+- [x] v8 review-only inbox: extension pure review surface hai — approve/reject/refine; posting dashboard se hoti hai (open-in-X handoff dashboard-only, user workflow decision). pipeline ab drafts hamesha needs_review banati hai — ready strictly human approve hai
 - [x] v8 quality guardrails: dupe badge, BIP cadence chip, type-balance hint (3+ same type), regen 2-tap confirm + cost notification + refinement count
 - [x] v8 keyboard workflow: triage mode mein a/r/f/s/v + esc — sab marketingx.keys.* settings se configurable
 - [x] v8 capture health UI: queue count, last sync relative time, auth-expired warning, paused reason — capture card mein

@@ -149,15 +149,16 @@ export async function runPipeline(
     const banned = containsBannedPhrase(text);
     const v = await verify(verifier, text, u.facts, runs);
     const chars = text.length;
-    let status: PipelineDraft["status"] = "needs_review";
-    if (banned || !v.pass) status = "needs_review";
-    else if (v.pass && v.risk === "low" && chars <= 270) status = "ready";
+    // human gate: drafts always start needs_review — "ready" is strictly the user's
+    // approve action (spec state machine: needs_review -> ready (approve)). the verifier
+    // verdict still shapes risk/quality signals, never the initial status.
+    void banned;
     drafts.push({
       text,
       variant: i + 1,
       chars_weighted: chars,
       risk: v.risk,
-      status,
+      status: "needs_review",
     });
   }
   return { understanding: u, drafts, runs };
