@@ -1,35 +1,77 @@
-"use strict";(()=>{var p=["unknown","tracked","never","paused"];function d(e){return typeof e=="object"&&e!==null}function u(e){return d(e)?typeof e.connected=="boolean"&&(e.email===null||typeof e.email=="string")&&(e.project===null||typeof e.project=="string")&&p.includes(e.permission)&&typeof e.paused=="boolean"&&typeof e.queuePending=="number"&&typeof e.filesActive=="number"&&Array.isArray(e.recentMoments):!1}function c(e){return!d(e)||e.type!=="state"||!u(e.snapshot)?null:{type:"state",snapshot:e.snapshot}}var m=acquireVsCodeApi(),o=null,a=document.getElementById("root");function s(e){m.postMessage(e)}function i(e){return e.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;")}function g(e){return new Date(e).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}var y='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>',v='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/></svg>';function x(){if(!o){a.innerHTML=`
+"use strict";(()=>{var I=["unknown","tracked","never","paused"];function $(t){return typeof t=="object"&&t!==null}function D(t){return $(t)?typeof t.connected=="boolean"&&(t.email===null||typeof t.email=="string")&&(t.project===null||typeof t.project=="string")&&I.includes(t.permission)&&typeof t.paused=="boolean"&&typeof t.queuePending=="number"&&typeof t.filesActive=="number"&&Array.isArray(t.recentMoments):!1}function _(t){return!$(t)||t.type!=="state"||!D(t.snapshot)?null:{type:"state",snapshot:t.snapshot}}var j=acquireVsCodeApi(),r=null,y=new Map,b=new Set,m=new Map,f=!1,g=0,h=!0,E="mx.snoozed";function M(){try{return JSON.parse(localStorage.getItem(E)??"{}")}catch{return{}}}function T(t){let e=M()[t];return typeof e=="number"&&e>Date.now()}function q(t){let e=M();e[t]=Date.now()+20*36e5,localStorage.setItem(E,JSON.stringify(e))}var k=document.getElementById("root");function o(t){j.postMessage(t)}function i(t){return t.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;")}function L(t){return new Date(t).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}function H(t){if(!t)return"never";let e=Math.max(0,Math.round((Date.now()-new Date(t).getTime())/6e4));return e<1?"just now":e<60?`${e}m ago`:`${Math.round(e/60)}h ago`}var B='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>',A='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/></svg>',C={build_in_public:"BIP",resource_growth:"resource",community_engagement:"community",education_value:"education",authority_opinion:"opinion"};function v(){if(!r?.inbox)return[];let t=new Map;for(let e of r.inbox.drafts)T(e.id)||(t.get(e.candidate_id)??t.set(e.candidate_id,[]).get(e.candidate_id)).push(e);return[...t.entries()].map(([e,s])=>{let n=s[0];return{candidateId:e,type:n.post_candidates?.type??"unknown",category:n.category??n.post_candidates?.category??null,facts:n.post_candidates?.facts??[],drafts:[...s].sort((c,a)=>c.variant-a.variant)}})}function O(t){return`<span class="mx-dot ${t==="low"?"on":t==="medium"?"warn":"err"}" title="${t} risk"></span>`}function w(t,e){let s=y.get(t.candidateId)??1,n=t.drafts.find(u=>u.variant===s)??t.drafts[0];if(!n)return"";let c=n.status==="ready",a=t.category?C[t.category]??t.category:null,p=m.get(n.id),d=`<article class="mx-draft" data-draft="${n.id}" data-cand="${t.candidateId}">
+    <div class="mx-draft-meta">
+      ${O(n.risk)}
+      <span class="mx-type">${i(t.type)}</span>
+      ${a?`<span class="mx-cat ${t.category==="build_in_public"?"bip":""}">${i(a)}</span>`:""}
+      <span class="mx-chars ${n.chars_weighted>280?"over":""}">${n.chars_weighted}/280</span>
+      ${n.duplicate_warning?'<span class="mx-dupe" title="very similar to another open draft">dupe?</span>':""}
+    </div>`;if(t.drafts.length>1){d+='<div class="mx-variants" role="tablist">';for(let u of t.drafts)d+=`<button class="mx-variant ${u.variant===n.variant?"active":""}" data-variant="${u.variant}" data-cand="${t.candidateId}" role="tab">v${u.variant}${u.status==="ready"?" \u2713":""}</button>`;d+="</div>"}if(d+=`<p class="mx-text">${i(n.text)}</p>`,t.facts.length>0){let u=b.has(t.candidateId);d+=`<button class="mx-facts-toggle" data-cand="${t.candidateId}">${u?"\u25BE":"\u25B8"} source facts (${t.facts.length})</button>`,u&&(d+='<ul class="mx-facts">'+t.facts.map(S=>`<li>${i(S)}</li>`).join("")+"</ul>")}return p&&(d+=`<div class="mx-refine">
+      <div class="mx-refine-kinds">
+        <button class="mx-kind ${p==="fact_context"?"active":""}" data-kind="fact_context" data-draft="${n.id}">fact/context</button>
+        <button class="mx-kind ${p==="style_angle"?"active":""}" data-kind="style_angle" data-draft="${n.id}">style/angle</button>
+      </div>
+      <textarea class="mx-refine-input" data-draft="${n.id}" rows="2" maxlength="500" placeholder="${p==="fact_context"?"missing fact ya context likho \u2014 verified fact ki tarah treat hoga":"angle ya tone correction \u2014 facts nahi badlenge"}"></textarea>
+      <div class="mx-refine-actions">
+        <button class="mx-btn primary sm mx-refine-save" data-draft="${n.id}">save refinement</button>
+        <button class="mx-btn ghost sm mx-refine-cancel" data-draft="${n.id}">cancel</button>
+      </div>
+    </div>`),d+='<div class="mx-draft-actions">',c?d+=`<button class="mx-btn accent sm mx-openinx" data-draft="${n.id}" title="opens x.com composer \u2014 you post manually">${A}open in X</button>`:d+=`<button class="mx-btn primary sm mx-approve" data-draft="${n.id}" title="shortcut: ${i(r?.keys.approve??"a")}">approve</button>`,d+=`
+    <button class="mx-btn ghost sm mx-regen" data-draft="${n.id}" title="regenerate with refinements (llm cost)">regen${n.refinement_count>0?` (${n.refinement_count})`:""}</button>
+    <button class="mx-btn ghost sm mx-refine-open" data-draft="${n.id}" title="shortcut: ${i(r?.keys.refine??"f")}">refine</button>
+    <button class="mx-btn ghost sm mx-snooze" data-draft="${n.id}" title="hide for 20h \u2014 shortcut: ${i(r?.keys.snooze??"s")}">snooze</button>
+    <button class="mx-btn danger sm mx-reject" data-draft="${n.id}" title="shortcut: ${i(r?.keys.reject??"r")}">reject</button>
+  </div>`,e.triage&&(d+=`<div class="mx-triage-hint">keys: ${i(r?.keys.approve??"a")} approve \xB7 ${i(r?.keys.reject??"r")} reject \xB7 ${i(r?.keys.variant??"v")} variant \xB7 ${i(r?.keys.snooze??"s")} snooze \xB7 esc exit</div>`),d+"</article>"}function z(){if(!r)return"";let t=r.inbox,e=v(),s=`<div class="mx-inbox-head">
+    <span class="mx-card-title">review inbox</span>
+    ${t?`<span class="mx-count">${e.length}</span>`:""}
+    <button class="mx-iconbtn mx-triage-toggle ${f?"active":""}" title="triage mode \u2014 one card at a time" aria-label="triage mode">\u25B8</button>
+    <button class="mx-iconbtn mx-refresh" title="refresh inbox" aria-label="refresh">\u27F3</button>
+  </div>`;if(r.inboxError)s+=`<div class="mx-empty">inbox ${i(r.inboxError)} \u2014 will retry</div>`;else if(!t)s+='<div class="mx-empty">loading inbox\u2026</div>';else if(e.length===0)s+='<div class="mx-empty">inbox zero \u2014 nothing to review. drafts appear here when the pipeline processes your moments.</div>';else if(f){let n=e[Math.min(g,e.length-1)];s+=`<div class="mx-triage-pos">${Math.min(g,e.length-1)+1} / ${e.length}</div>`+w(n,{triage:!0})}else{let n={};for(let a of e)n[a.type]=(n[a.type]??0)+1;let c=Object.entries(n).find(([,a])=>a>=3);c&&(s+=`<div class="mx-hint">type balance: ${c[1]}\xD7 ${i(c[0])} in queue \u2014 mixing types reads better</div>`),s+=e.map(a=>w(a,{triage:!1})).join("")}return s}function P(){if(!r?.inbox)return"";let t=r.inbox.pending_assets;if(t.length===0)return"";let e=`<div class="mx-inbox-head mx-shots-head">
+    <span class="mx-card-title">screenshots to review</span>
+    <span class="mx-count">${t.length}</span>
+    <button class="mx-iconbtn mx-shots-toggle" aria-label="toggle screenshots">${h?"\u25BE":"\u25B8"}</button>
+  </div>`;if(!h)return e;e+='<div class="mx-shots">';for(let s of t){let n=r.assetUrls[s.id],c=s.qa_at?s.qa_secrets?'<span class="mx-qa err">secret risk</span>':'<span class="mx-qa ok">qa pass</span>':'<span class="mx-qa pend">scan pending</span>';e+=`<div class="mx-shot" data-asset="${s.id}">
+      ${n?`<img class="mx-thumb" src="${i(n)}" alt="screenshot" loading="lazy" />`:`<div class="mx-thumb mx-thumb-off">${s.qa_secrets?"hidden":"scanning\u2026"}</div>`}
+      <div class="mx-shot-meta">
+        ${c}
+        <span class="t">${L(s.created_at)}</span>
+        ${s.qa_notes?`<span class="mx-qa-notes" title="${i(s.qa_notes)}">notes</span>`:""}
+      </div>
+      <div class="mx-shot-actions">
+        <button class="mx-btn primary sm mx-shot-approve" data-asset="${s.id}">approve</button>
+        <button class="mx-btn danger sm mx-shot-reject" data-asset="${s.id}">reject</button>
+      </div>
+    </div>`}return e+"</div>"}function l(){if(!r){k.innerHTML=`
       <div class="mx-header"><span class="mx-name">marketingX</span></div>
-      <div class="mx-card"><div class="mx-skel" style="width:70%"></div><div class="mx-skel" style="width:45%"></div></div>
-      <div class="mx-stats"><div class="mx-tile"><div class="mx-skel" style="width:30%;height:20px"></div></div><div class="mx-tile"><div class="mx-skel" style="width:30%;height:20px"></div></div></div>`;return}let e=o,n=e.permission==="tracked"&&!e.paused,t=`
+      <div class="mx-card"><div class="mx-skel" style="width:70%"></div><div class="mx-skel" style="width:45%"></div></div>`;return}let t=r,e=t.permission==="tracked"&&!t.paused,n=`
     <div class="mx-header">
       <span class="mx-name">marketingX</span>
-      <span class="mx-dot ${e.connected?n?"on":e.paused||e.permission==="paused"?"paused":e.queuePending>10?"warn":"off":"off"}" title="${n?"tracking":"not tracking"}"></span>
-    </div>`;if(!e.connected){t+=`
+      <span class="mx-dot ${t.connected?e?"on":t.paused||t.permission==="paused"?"paused":"off":"off"}" title="${e?"tracking":"not tracking"}"></span>
+    </div>`;if(!t.connected){n+=`
       <button class="mx-btn primary" id="mx-signin">sign in</button>
-      <div class="mx-empty">sign in with your email \u2014 we send a sign-in code, no password. nothing is captured while signed out.</div>`,a.innerHTML=t,document.getElementById("mx-signin")?.addEventListener("click",()=>s({type:"requestSignIn"}));return}if(e.permission==="unknown"&&e.project)t+=`
+      <div class="mx-empty">sign in with your email \u2014 nothing is captured while signed out.</div>`,k.innerHTML=n,document.getElementById("mx-signin")?.addEventListener("click",()=>o({type:"requestSignIn"}));return}if(t.permission==="unknown"&&t.project)n+=`
       <div class="mx-card">
         <div class="mx-card-title">setup required</div>
-        <div class="mx-empty">choose whether "${i(e.project)}" can be tracked. nothing is captured until you decide.</div>
+        <div class="mx-empty">choose whether "${i(t.project)}" can be tracked. nothing is captured until you decide.</div>
         <button class="mx-btn primary" id="mx-setup">choose tracking permission</button>
-      </div>`;else{let l=e.permission==="tracked"?e.paused?"paused":"tracking":e.permission==="never"?"never tracked":"off";if(t+=`
-      <div class="mx-card">
+      </div>`;else{let c=t.permission==="tracked"?t.paused?`paused${t.pauseReason?` \u2014 ${t.pauseReason}`:""}`:"tracking":t.permission==="never"?"never tracked":"off";if(n+=`
+      <div class="mx-card mx-capture">
         <div class="mx-trackrow">
-          <span class="mx-label">${l}</span>
-          <button class="mx-switch" id="mx-toggle" role="switch" aria-checked="${n}" aria-label="toggle tracking" ${e.permission!=="tracked"&&e.permission!=="paused"?"disabled":""}></button>
+          <span class="mx-label">${c}</span>
+          <button class="mx-switch" id="mx-toggle" role="switch" aria-checked="${e}" aria-label="toggle tracking" ${t.permission!=="tracked"&&t.permission!=="paused"?"disabled":""}></button>
         </div>
-        <div class="mx-project">${i(e.project??"no folder open")}</div>
-        ${e.permission==="never"?'<button class="mx-btn ghost" id="mx-enable">enable tracking anyway</button>':""}
-      </div>
-
-      <div class="mx-stats">
-        <div class="mx-tile"><span class="mx-num">${e.queuePending}</span><span class="mx-cap">queue pending</span></div>
-        <div class="mx-tile"><span class="mx-num">${e.filesActive}</span><span class="mx-cap">active files</span></div>
-      </div>
-
-      <button class="mx-btn primary" id="mx-open-note">write note</button>
-      <button class="mx-btn ghost" id="mx-dashboard">${v}open dashboard</button>`,e.recentMoments.length>0){t+='<div class="mx-card"><div class="mx-card-title">recent moments</div><div class="mx-moments">';for(let r of[...e.recentMoments].reverse().slice(0,5))t+=`<div class="mx-moment"><span class="d"></span>${i(r.type)}<span class="t">${g(r.at)}</span></div>`;t+="</div></div>"}else t+='<div class="mx-empty">no moments yet \u2014 they appear when something significant happens: a commit, a long focused block, a note you write.</div>'}t+=`
+        <div class="mx-project">${i(t.project??"no folder open")}</div>
+        <div class="mx-health">
+          ${t.queuePending>0?`<span class="mx-health-item warn" title="moments waiting to sync">${t.queuePending} queued</span>`:""}
+          <span class="mx-health-item" title="last successful sync">sync ${H(t.lastSyncAt)}</span>
+          ${t.authExpired?'<span class="mx-health-item err">auth expired \u2014 sign in again</span>':""}
+        </div>
+        ${t.permission==="never"?'<button class="mx-btn ghost" id="mx-enable">enable tracking anyway</button>':""}
+      </div>`,t.inbox){let a=t.inbox.cadence,p=a.bip_today>=a.bip_max;n+=`<div class="mx-cadence ${p?"full":""}" title="build-in-public originals today \u2014 hard cap ${a.bip_max}/day. other categories are soft-capped, never blocked.">
+        bip ${a.bip_today}/${a.bip_max}${a.total_originals_today>a.bip_today?` \xB7 ${a.total_originals_today} total`:""}
+      </div>`}if(n+=z(),n+=P(),t.recentMoments.length>0){n+=`<details class="mx-moments-wrap"><summary>recent moments (${t.recentMoments.length})</summary><div class="mx-moments">`;for(let a of[...t.recentMoments].reverse().slice(0,5))n+=`<div class="mx-moment"><span class="d"></span>${i(a.type)}<span class="t">${L(a.at)}</span></div>`;n+="</div></details>"}}n+=`
     <div class="mx-footer">
-      <span class="mx-email">${i(e.email??"")}</span>
-      <button class="mx-iconbtn" id="mx-signout" title="sign out" aria-label="sign out">${y}</button>
-    </div>`,a.innerHTML=t,h(e)}function h(e){document.getElementById("mx-setup")?.addEventListener("click",()=>s({type:"requestConsent"})),document.getElementById("mx-toggle")?.addEventListener("click",()=>s({type:"togglePause"})),document.getElementById("mx-enable")?.addEventListener("click",()=>s({type:"requestConsent"})),document.getElementById("mx-open-note")?.addEventListener("click",()=>s({type:"requestNote"})),document.getElementById("mx-dashboard")?.addEventListener("click",()=>s({type:"openDashboard"})),document.getElementById("mx-signout")?.addEventListener("click",()=>s({type:"signOut"}))}window.addEventListener("message",e=>{let n=c(e.data);n&&n.type==="state"&&(o=n.snapshot,x())});s({type:"ready"});})();
+      <span class="mx-email">${i(t.email??"")}</span>
+      <button class="mx-iconbtn" id="mx-note" title="write note (ctrl+alt+n)" aria-label="write note">\u270E</button>
+      <button class="mx-iconbtn" id="mx-dashboard" title="open dashboard" aria-label="open dashboard">${A}</button>
+      <button class="mx-iconbtn" id="mx-signout" title="sign out" aria-label="sign out">${B}</button>
+    </div>`,k.innerHTML=n,N(t)}function R(){let t=v();if(t.length===0)return null;let e=t[Math.min(g,t.length-1)],s=y.get(e.candidateId)??1;return(e.drafts.find(n=>n.variant===s)??e.drafts[0])?.id??null}function x(){let t=v();g<t.length-1&&g++,l()}function N(t){document.getElementById("mx-setup")?.addEventListener("click",()=>o({type:"requestConsent"})),document.getElementById("mx-toggle")?.addEventListener("click",()=>o({type:"togglePause"})),document.getElementById("mx-enable")?.addEventListener("click",()=>o({type:"requestConsent"})),document.getElementById("mx-note")?.addEventListener("click",()=>o({type:"requestNote"})),document.getElementById("mx-dashboard")?.addEventListener("click",()=>o({type:"openDashboard"})),document.getElementById("mx-signout")?.addEventListener("click",()=>o({type:"signOut"})),document.querySelector(".mx-refresh")?.addEventListener("click",()=>o({type:"refreshInbox"})),document.querySelector(".mx-triage-toggle")?.addEventListener("click",()=>{f=!f,g=0,l()}),document.querySelector(".mx-shots-toggle")?.addEventListener("click",()=>{h=!h,l()});for(let e of Array.from(document.querySelectorAll(".mx-variant")))e.addEventListener("click",()=>{y.set(e.dataset.cand,Number(e.dataset.variant)),l()});for(let e of Array.from(document.querySelectorAll(".mx-facts-toggle")))e.addEventListener("click",()=>{let s=e.dataset.cand;b.has(s)?b.delete(s):b.add(s),l()});for(let e of Array.from(document.querySelectorAll(".mx-approve")))e.addEventListener("click",()=>{o({type:"approveDraft",id:e.dataset.draft}),f&&x()});for(let e of Array.from(document.querySelectorAll(".mx-reject")))e.addEventListener("click",()=>{o({type:"rejectDraft",id:e.dataset.draft}),f&&x()});for(let e of Array.from(document.querySelectorAll(".mx-snooze")))e.addEventListener("click",()=>{q(e.dataset.draft),f&&x(),l()});for(let e of Array.from(document.querySelectorAll(".mx-openinx")))e.addEventListener("click",()=>o({type:"openInX",id:e.dataset.draft}));for(let e of Array.from(document.querySelectorAll(".mx-regen")))e.addEventListener("click",()=>{if(!e.dataset.confirmed){e.dataset.confirmed="1",e.textContent="confirm regen?",setTimeout(()=>l(),2500);return}o({type:"regenerateDraft",id:e.dataset.draft})});for(let e of Array.from(document.querySelectorAll(".mx-refine-open")))e.addEventListener("click",()=>{let s=e.dataset.draft;m.has(s)?m.delete(s):m.set(s,"fact_context"),l()});for(let e of Array.from(document.querySelectorAll(".mx-kind")))e.addEventListener("click",()=>{m.set(e.dataset.draft,e.dataset.kind),l()});for(let e of Array.from(document.querySelectorAll(".mx-refine-cancel")))e.addEventListener("click",()=>{m.delete(e.dataset.draft),l()});for(let e of Array.from(document.querySelectorAll(".mx-refine-save")))e.addEventListener("click",()=>{let s=e.dataset.draft,c=document.querySelector(`.mx-refine-input[data-draft="${s}"]`)?.value.trim()??"";if(c.length<3)return;let a=m.get(s)??"fact_context";o({type:"refineDraft",id:s,kind:a,text:c}),m.delete(s)});for(let e of Array.from(document.querySelectorAll(".mx-shot-approve")))e.addEventListener("click",()=>o({type:"reviewAsset",id:e.dataset.asset,action:"approve"}));for(let e of Array.from(document.querySelectorAll(".mx-shot-reject")))e.addEventListener("click",()=>o({type:"reviewAsset",id:e.dataset.asset,action:"reject"}))}document.addEventListener("keydown",t=>{if(!f||!r)return;let e=t.target;if(e.tagName==="TEXTAREA"||e.tagName==="INPUT")return;let s=R(),n=t.key.toLowerCase();if(t.key==="Escape"){f=!1,l();return}if(s)if(n===r.keys.approve)o({type:"approveDraft",id:s}),x();else if(n===r.keys.reject)o({type:"rejectDraft",id:s}),x();else if(n===r.keys.snooze)q(s),x();else if(n===r.keys.variant){let c=v(),a=c[Math.min(g,c.length-1)],p=y.get(a.candidateId)??1,d=a.drafts.find(u=>u.variant!==p)?.variant??p;y.set(a.candidateId,d),l()}else n===r.keys.refine&&(m.has(s)||m.set(s,"fact_context"),l())});window.addEventListener("message",t=>{let e=_(t.data);e&&e.type==="state"&&(r=e.snapshot,l())});o({type:"ready"});})();

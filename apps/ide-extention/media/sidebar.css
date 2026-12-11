@@ -383,3 +383,223 @@ body {
 }
 .mx-iconbtn svg { width: 14px; height: 14px; }
 .mx-iconbtn:hover { color: var(--mx-text); background: var(--mx-hover); }
+
+/* ---- review inbox ---- */
+.mx-inbox-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 14px 0 8px;
+}
+.mx-inbox-head .mx-count {
+  background: var(--vscode-badge-background);
+  color: var(--vscode-badge-foreground);
+  border-radius: 8px;
+  font-size: 10px;
+  padding: 1px 6px;
+}
+.mx-inbox-head .mx-iconbtn { margin-left: auto; }
+.mx-inbox-head .mx-iconbtn + .mx-iconbtn { margin-left: 0; }
+.mx-iconbtn.active { color: var(--vscode-textLink-foreground); }
+
+.mx-cadence {
+  display: inline-block;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: var(--vscode-badge-background);
+  color: var(--vscode-badge-foreground);
+  margin: 6px 0 2px;
+}
+.mx-cadence.full { background: var(--vscode-inputValidation-warningBackground); color: var(--vscode-inputValidation-warningForeground); }
+
+.mx-draft {
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 6px;
+  padding: 10px;
+  margin-bottom: 10px;
+  background: var(--vscode-sideBar-background);
+}
+.mx-draft-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+.mx-type { color: var(--vscode-descriptionForeground); }
+.mx-cat {
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--vscode-badge-background);
+  color: var(--vscode-badge-foreground);
+}
+.mx-cat.bip { background: var(--vscode-textLink-foreground); color: var(--vscode-sideBar-background); }
+.mx-chars { margin-left: auto; color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; }
+.mx-chars.over { color: var(--vscode-errorForeground); font-weight: 600; }
+.mx-dupe {
+  font-size: 9px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--vscode-inputValidation-warningBackground);
+  color: var(--vscode-inputValidation-warningForeground);
+}
+
+.mx-variants { display: flex; gap: 4px; margin-bottom: 6px; }
+.mx-variant {
+  font-size: 10px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--vscode-panel-border);
+  background: transparent;
+  color: var(--vscode-descriptionForeground);
+  cursor: pointer;
+}
+.mx-variant.active {
+  background: var(--vscode-button-secondaryBackground);
+  color: var(--vscode-button-secondaryForeground);
+  border-color: transparent;
+}
+
+.mx-text {
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  margin: 6px 0;
+}
+
+.mx-facts-toggle {
+  background: none;
+  border: none;
+  color: var(--vscode-textLink-foreground);
+  font-size: 11px;
+  cursor: pointer;
+  padding: 2px 0;
+}
+.mx-facts {
+  margin: 4px 0;
+  padding-left: 16px;
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+}
+.mx-facts li { margin-bottom: 2px; }
+
+.mx-draft-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+}
+.mx-btn.sm { font-size: 11px; padding: 4px 8px; }
+.mx-btn.accent {
+  background: var(--vscode-textLink-foreground);
+  color: var(--vscode-sideBar-background);
+}
+.mx-btn.danger { color: var(--vscode-errorForeground); }
+.mx-btn.danger:hover { background: var(--vscode-inputValidation-errorBackground); }
+.mx-btn svg { width: 11px; height: 11px; }
+
+.mx-refine { margin-top: 8px; border-top: 1px solid var(--vscode-panel-border); padding-top: 8px; }
+.mx-refine-kinds { display: flex; gap: 4px; margin-bottom: 4px; }
+.mx-kind {
+  font-size: 10px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--vscode-panel-border);
+  background: transparent;
+  color: var(--vscode-descriptionForeground);
+  cursor: pointer;
+}
+.mx-kind.active {
+  background: var(--vscode-button-secondaryBackground);
+  color: var(--vscode-button-secondaryForeground);
+}
+.mx-refine-input {
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+  border: 1px solid var(--vscode-input-border, transparent);
+  border-radius: 4px;
+  font-size: 12px;
+  padding: 6px;
+  resize: vertical;
+  font-family: inherit;
+}
+.mx-refine-actions { display: flex; gap: 4px; margin-top: 4px; }
+
+.mx-hint {
+  font-size: 10.5px;
+  color: var(--vscode-inputValidation-warningForeground);
+  background: var(--vscode-inputValidation-warningBackground);
+  border-radius: 4px;
+  padding: 4px 8px;
+  margin-bottom: 8px;
+}
+.mx-triage-pos { font-size: 10px; color: var(--vscode-descriptionForeground); margin-bottom: 4px; }
+.mx-triage-hint {
+  font-size: 10px;
+  color: var(--vscode-descriptionForeground);
+  margin-top: 8px;
+  border-top: 1px solid var(--vscode-panel-border);
+  padding-top: 6px;
+}
+
+/* ---- screenshots ---- */
+.mx-shots { display: flex; flex-direction: column; gap: 8px; }
+.mx-shot {
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 6px;
+  padding: 8px;
+}
+.mx-thumb {
+  width: 100%;
+  border-radius: 4px;
+  display: block;
+}
+.mx-thumb-off {
+  height: 60px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+  background: var(--vscode-editor-background);
+  border-radius: 4px;
+}
+.mx-shot-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  margin: 6px 0 4px;
+}
+.mx-shot-meta .t { margin-left: auto; color: var(--vscode-descriptionForeground); }
+.mx-qa { font-size: 9px; text-transform: uppercase; padding: 1px 5px; border-radius: 4px; }
+.mx-qa.ok { background: var(--vscode-testing-iconPassed); color: var(--vscode-sideBar-background); }
+.mx-qa.err { background: var(--vscode-errorForeground); color: var(--vscode-sideBar-background); }
+.mx-qa.pend { background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+.mx-qa-notes { color: var(--vscode-textLink-foreground); cursor: help; }
+.mx-shot-actions { display: flex; gap: 4px; }
+
+/* ---- capture health ---- */
+.mx-health {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 10px;
+  color: var(--vscode-descriptionForeground);
+  margin-top: 4px;
+}
+.mx-health-item.warn { color: var(--vscode-inputValidation-warningForeground); }
+.mx-health-item.err { color: var(--vscode-errorForeground); }
+
+.mx-moments-wrap { margin-top: 10px; font-size: 11px; }
+.mx-moments-wrap summary { cursor: pointer; color: var(--vscode-descriptionForeground); }
+
+.mx-dot.err { background: var(--vscode-errorForeground); }

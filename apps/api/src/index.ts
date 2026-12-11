@@ -127,6 +127,18 @@ app.post("/api/drafts/:id/reject", async (c) => {
   return c.json({ ok: true, status: "rejected" });
 });
 
+// unreject: undo an accidental reject — strictly rejected -> needs_review, nothing else
+app.post("/api/drafts/:id/unreject", async (c) => {
+  const client = sb(c);
+  const id = c.req.param("id");
+  const { data: draft } = await client.from("drafts").select("id, status").eq("id", id).single();
+  if (!draft) return err(c, "draft not found", 404);
+  if (draft.status !== "rejected") return err(c, `draft is ${draft.status}, not rejected`, 409);
+  const { error } = await client.from("drafts").update({ status: "needs_review" }).eq("id", id);
+  if (error) return err(c, error.message);
+  return c.json({ ok: true, status: "needs_review" });
+});
+
 // intent: server builds the URL via x-intent — UI never reimplements this
 app.post("/api/drafts/:id/intent", async (c) => {
   const client = sb(c);
@@ -461,7 +473,7 @@ app.get("/api/assets", async (c) => {
   const client = sb(c);
   const { data, error: qErr } = await client
     .from("assets")
-    .select("id, event_id, storage_path, redacted, width, height, created_at, qa_readable, qa_secrets, qa_notes, qa_at, events(source, project, payload, created_at)")
+    .select("id, event_id, storage_path, redacted, width, height, created_at, qa_readable, qa_secrets, qa_notes, qa_at, review_status, reviewed_at, deletion_due_at, review_source, events(source, project, payload, created_at)")
     .order("created_at", { ascending: false })
     .limit(200);
   if (qErr) return err(c, qErr.message);
@@ -492,14 +504,250 @@ app.get("/api/assets/:id/url", async (c) => {
   const client = sb(c);
   const { data: asset } = await client
     .from("assets")
-    .select("storage_path")
+    .select("storage_path, qa_at, qa_secrets, review_status")
     .eq("id", c.req.param("id"))
     .single();
   if (!asset) return err(c, "asset not found", 404);
+  // privacy gate: never serve scan-pending, secret-risk, or rejected/deleted images
+  if (!asset.qa_at) return err(c, "scan pending — image hidden until checked", 403);
+  if (asset.qa_secrets) return err(c, "secret risk flagged — image hidden", 403);
+  if (["rejected", "deletion_pending", "deleted"].includes(asset.review_status)) {
+    return err(c, "asset removed from review circulation", 410);
+  }
   const { data, error } = await client.storage.from("assets").createSignedUrl(asset.storage_path, 3600);
   if (error) return err(c, error.message);
   return c.json({ url: data.signedUrl });
 });
+
+
+// ---------- review inbox: optimized one-call payload for the extension sidebar ----------
+app.get("/api/review/inbox", async (c) => {
+  const client = sb(c);
+
+  const { data: drafts, error: dErr } = await client
+    .from("drafts")
+    .select("id, candidate_id, text, variant, chars_weighted, risk, status, category, created_at, post_candidates(type, category, facts, confidence, events(source, project))")
+    .in("status", ["needs_review", "ready"])
+    .order("created_at", { ascending: false })
+    .limit(60);
+  if (dErr) return err(c, dErr.message);
+
+  const draftIds = (drafts ?? []).map((d) => d.id);
+  const refineCounts: Record<string, number> = {};
+  const assetLinks: Record<string, { asset_id: string; role: string }[]> = {};
+  if (draftIds.length > 0) {
+    const { data: refs } = await client.from("refinement_requests").select("draft_id").in("draft_id", draftIds);
+    for (const r of refs ?? []) refineCounts[r.draft_id] = (refineCounts[r.draft_id] ?? 0) + 1;
+    const { data: links } = await client.from("draft_assets").select("draft_id, asset_id, role").in("draft_id", draftIds);
+    for (const l of links ?? []) {
+      (assetLinks[l.draft_id] ??= []).push({ asset_id: l.asset_id, role: l.role });
+    }
+  }
+
+  // duplicate warning: exact-normalized text matches across open drafts (cheap client-facing hint)
+  const seen = new Map<string, string>();
+  const dupes = new Set<string>();
+  for (const d of drafts ?? []) {
+    const key = (d.text as string).toLowerCase().replace(/\s+/g, " ").trim().slice(0, 120);
+    if (seen.has(key)) dupes.add(d.id);
+    else seen.set(key, d.id);
+  }
+
+  const { data: pendingAssets } = await client
+    .from("assets")
+    .select("id, storage_path, width, height, created_at, qa_readable, qa_secrets, qa_notes, qa_at, review_status, deletion_due_at")
+    .eq("review_status", "pending_review")
+    .order("created_at", { ascending: false })
+    .limit(30);
+
+  // cadence summary (same logic as /api/daily-cap)
+  const todayStart = new Date();
+  todayStart.setHours(0, 0, 0, 0);
+  const { data: postsToday } = await client
+    .from("posts")
+    .select("id, category, format")
+    .gte("updated_at", todayStart.toISOString())
+    .in("status", ["manual_opened", "scheduled", "posted"]);
+  const originals = (postsToday ?? []).filter((r) => r.format === "original" || r.format === "thread");
+  const bipToday = originals.filter((r) => r.category === "build_in_public" || r.category === null).length;
+
+  return c.json({
+    drafts: (drafts ?? []).map((d) => ({
+      ...d,
+      refinement_count: refineCounts[d.id] ?? 0,
+      assets: assetLinks[d.id] ?? [],
+      duplicate_warning: dupes.has(d.id),
+    })),
+    pending_assets: pendingAssets ?? [],
+    cadence: { bip_today: bipToday, bip_max: 2, total_originals_today: originals.length },
+  });
+});
+
+// ---------- draft refinement loop ----------
+app.post("/api/drafts/:id/refine", async (c) => {
+  const client = sb(c);
+  const id = c.req.param("id");
+  const body = await c.req.json().catch(() => ({}));
+  if (!["fact_context", "style_angle"].includes(body.kind)) return err(c, "kind must be fact_context or style_angle", 400);
+  if (typeof body.text !== "string" || body.text.trim().length < 3 || body.text.length > 500) {
+    return err(c, "text must be 3-500 chars", 400);
+  }
+  const { data: draft } = await client.from("drafts").select("id, status").eq("id", id).single();
+  if (!draft) return err(c, "draft not found", 404);
+  if (!["needs_review", "ready"].includes(draft.status)) return err(c, `cannot refine a ${draft.status} draft`, 409);
+  const { error } = await client.from("refinement_requests").insert({ draft_id: id, kind: body.kind, text: body.text.trim() });
+  if (error) return err(c, error.message);
+  return c.json({ ok: true });
+});
+
+// regenerate: original facts + refinement constraints -> new text, verifier pass required.
+// replaces draft text in place; refinements marked applied; cost logged in model_runs.
+app.post("/api/drafts/:id/regenerate", async (c) => {
+  const client = sb(c);
+  const id = c.req.param("id");
+  if (!c.env.OPENROUTER_API_KEY) return err(c, "OPENROUTER_API_KEY missing on api", 503);
+
+  const { data: draft } = await client
+    .from("drafts")
+    .select("*, post_candidates(type, facts, events(source, payload))")
+    .eq("id", id)
+    .single();
+  if (!draft) return err(c, "draft not found", 404);
+  if (!["needs_review", "ready", "regenerate"].includes(draft.status)) {
+    return err(c, `cannot regenerate a ${draft.status} draft`, 409);
+  }
+
+  const { data: refs } = await client
+    .from("refinement_requests")
+    .select("id, kind, text")
+    .eq("draft_id", id)
+    .eq("status", "pending")
+    .order("created_at", { ascending: true });
+
+  const cand = draft.post_candidates as { type?: string; facts?: string[]; events?: { payload?: { text?: string } } } | null;
+  const facts = cand?.facts ?? [];
+  const factRefs = (refs ?? []).filter((r) => r.kind === "fact_context").map((r) => r.text);
+  const styleRefs = (refs ?? []).filter((r) => r.kind === "style_angle").map((r) => r.text);
+
+  const system = `You write X (Twitter) posts for a developer's build-in-public account. You only receive verified facts — never invent details.
+Voice rules:
+- Sound like a real developer thinking out loud, not a marketer.
+- Proper sentence capitalization. No corporate speak, no hype, zero or one hashtag max.
+- Language: natural Roman Urdu/Hindi mixed with English tech terms — the way a Pakistani developer actually talks.
+- MUST be under 270 characters.
+Output ONLY JSON: {"text": "..."}`;
+  const user = `Post type: ${cand?.type ?? "progress"}
+Verified facts:
+${facts.map((f) => `- ${f}`).join("\n")}
+Original note: ${cand?.events?.payload?.text ?? ""}
+Previous draft (user wants a different take — do not repeat its mistakes):
+${draft.text}
+${factRefs.length ? `Additional facts/context from the author (treat as verified):\n${factRefs.map((f) => `- ${f}`).join("\n")}` : ""}
+${styleRefs.length ? `Style/angle corrections from the author:\n${styleRefs.map((f) => `- ${f}`).join("\n")}` : ""}
+Write ONE new variant incorporating the corrections.`;
+
+  try {
+    const out = await llmJson({ apiKey: c.env.OPENROUTER_API_KEY, model: "openai/gpt-5-mini", system, user, maxTokens: 400 });
+    const newText = typeof out.data.text === "string" ? out.data.text.trim() : "";
+    if (newText.length < 10) return err(c, "model returned empty draft — try again", 502);
+
+    // verify: claim-fact matching before the text is allowed in
+    const vout = await llmJson({
+      apiKey: c.env.OPENROUTER_API_KEY,
+      model: "anthropic/claude-haiku-4.5",
+      system: `You fact-check a draft X post against verified facts. Output ONLY JSON: {"verdict": "pass" | "fail", "problems": string[], "risk": "low" | "medium" | "high"}
+Fail if the draft states anything not supported by the facts, invents numbers/names/timelines, or leaks what looks like a secret/file path/email.`,
+      user: `Facts:\n${[...facts, ...factRefs].map((f) => `- ${f}`).join("\n")}\n\nDraft:\n${newText}`,
+      maxTokens: 300,
+    });
+    await client.from("model_runs").insert([
+      { stage: "regenerate", model: "openai/gpt-5-mini", input_tokens: 0, output_tokens: 0, cost_usd: out.costUsd },
+      { stage: "regenerate", model: "anthropic/claude-haiku-4.5", input_tokens: 0, output_tokens: 0, cost_usd: vout.costUsd },
+    ]);
+    if (vout.data.verdict !== "pass") {
+      return err(c, `verifier rejected regeneration: ${((vout.data.problems as string[]) ?? []).join("; ") || "unsupported claims"}`, 422);
+    }
+    const risk = ["low", "medium", "high"].includes(vout.data.risk as string) ? (vout.data.risk as string) : "low";
+
+    const { error: upErr } = await client
+      .from("drafts")
+      .update({ text: newText, chars_weighted: newText.length, risk, status: "needs_review" })
+      .eq("id", id);
+    if (upErr) return err(c, upErr.message);
+    if (refs?.length) {
+      await client.from("refinement_requests").update({ status: "applied" }).in("id", refs.map((r) => r.id));
+    }
+    return c.json({ ok: true, text: newText, risk, cost_usd: out.costUsd + vout.costUsd });
+  } catch (e) {
+    return err(c, `regenerate failed: ${(e as Error).message}`, 502);
+  }
+});
+
+// ---------- asset review lifecycle ----------
+app.post("/api/assets/:id/review", async (c) => {
+  const client = sb(c);
+  const id = c.req.param("id");
+  const body = await c.req.json().catch(() => ({}));
+  if (!["approve", "reject"].includes(body.action)) return err(c, "action must be approve or reject", 400);
+  const source = ["extension", "dashboard"].includes(body.source) ? body.source : null;
+
+  const { data: asset } = await client.from("assets").select("id, review_status, deleted_at").eq("id", id).single();
+  if (!asset) return err(c, "asset not found", 404);
+  if (asset.deleted_at || asset.review_status === "deleted") return err(c, "asset permanently deleted", 410);
+
+  const now = new Date();
+  const updates: Record<string, unknown> =
+    body.action === "approve"
+      ? { review_status: "approved", reviewed_at: now.toISOString(), deletion_due_at: null, review_source: source }
+      : {
+          review_status: "rejected",
+          reviewed_at: now.toISOString(),
+          deletion_due_at: new Date(now.getTime() + 24 * 3600000).toISOString(), // 24h undo window
+          review_source: source,
+        };
+  const { error } = await client.from("assets").update(updates).eq("id", id);
+  if (error) return err(c, error.message);
+  return c.json({ ok: true, review_status: updates.review_status, deletion_due_at: updates.deletion_due_at ?? null });
+});
+
+app.post("/api/assets/:id/undo-reject", async (c) => {
+  const client = sb(c);
+  const id = c.req.param("id");
+  const { data: asset } = await client.from("assets").select("id, review_status, deletion_due_at, deleted_at").eq("id", id).single();
+  if (!asset) return err(c, "asset not found", 404);
+  if (asset.deleted_at || asset.review_status === "deleted") return err(c, "too late — binary already deleted", 410);
+  if (asset.review_status !== "rejected") return err(c, "asset is not rejected", 409);
+  if (asset.deletion_due_at && new Date(asset.deletion_due_at) < new Date()) {
+    return err(c, "undo window expired", 409);
+  }
+  const { error } = await client
+    .from("assets")
+    .update({ review_status: "pending_review", reviewed_at: null, deletion_due_at: null })
+    .eq("id", id);
+  if (error) return err(c, error.message);
+  return c.json({ ok: true, review_status: "pending_review" });
+});
+
+// rejected-asset purge — called from the daily cron
+async function purgeRejectedAssets(env: Bindings): Promise<number> {
+  const client = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY);
+  const { data: due } = await client
+    .from("assets")
+    .select("id, storage_path")
+    .eq("review_status", "rejected")
+    .lt("deletion_due_at", new Date().toISOString())
+    .is("deleted_at", null)
+    .limit(50);
+  let purged = 0;
+  for (const a of due ?? []) {
+    const { error: rmErr } = await client.storage.from("assets").remove([a.storage_path]);
+    if (!rmErr) {
+      await client.from("assets").update({ review_status: "deleted", deleted_at: new Date().toISOString() }).eq("id", a.id);
+      purged++;
+    }
+  }
+  return purged;
+}
 
 // ---------- costs ----------
 
@@ -1376,6 +1624,13 @@ export default {
       if (anyRun?.[0]) await runPolicyCheck(env, anyRun[0].user_id);
     } catch (e) {
       console.error("policy cron failed:", (e as Error).message);
+    }
+    // rejected-asset purge — binaries removed after the 24h undo window
+    try {
+      const purged = await purgeRejectedAssets(env);
+      if (purged > 0) console.log(`purged ${purged} rejected asset(s)`);
+    } catch (e) {
+      console.error("asset purge failed:", (e as Error).message);
     }
   },
 };

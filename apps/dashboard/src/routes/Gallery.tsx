@@ -56,6 +56,8 @@ function QaBadges({ asset }: { asset: Asset }) {
   } else {
     items.push({ icon: Eye, label: "qa pending", tone: "text-faint" });
   }
+  if (asset.review_status === "approved") items.push({ icon: Check, label: "approved", tone: "text-risk-low" });
+  if (asset.review_status === "rejected") items.push({ icon: ShieldAlert, label: "rejected", tone: "text-risk-high" });
   return (
     <div className="flex flex-wrap gap-2">
       {items.map((it) => (
@@ -64,6 +66,54 @@ function QaBadges({ asset }: { asset: Asset }) {
           {it.label}
         </span>
       ))}
+    </div>
+  );
+}
+
+function ReviewActions({ asset }: { asset: Asset }) {
+  const qc = useQueryClient();
+  const review = useMutation({
+    mutationFn: ({ id, action }: { id: string; action: "approve" | "reject" }) => api.reviewAsset(id, action),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["assets"] }),
+  });
+  const undo = useMutation({
+    mutationFn: (id: string) => api.undoRejectAsset(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["assets"] }),
+  });
+  const busy = review.isPending || undo.isPending;
+  if (asset.review_status === "deleted") return null;
+  if (asset.review_status === "rejected") {
+    const undoable = !asset.deletion_due_at || new Date(asset.deletion_due_at) > new Date();
+    return (
+      <div className="flex items-center gap-2 text-xs">
+        <span className="text-risk-high">rejected — deletes {asset.deletion_due_at ? new Date(asset.deletion_due_at).toLocaleString() : "soon"}</span>
+        {undoable && (
+          <button onClick={() => undo.mutate(asset.id)} disabled={busy} className="text-muted hover:text-ink px-1.5 py-0.5 rounded-control hover:bg-hover">
+            undo
+          </button>
+        )}
+      </div>
+    );
+  }
+  if (asset.review_status === "approved") {
+    return <span className="text-xs text-risk-low inline-flex items-center gap-1"><Check size={11} aria-hidden="true" /> approved for use</span>;
+  }
+  return (
+    <div className="flex items-center gap-1.5">
+      <button
+        onClick={() => review.mutate({ id: asset.id, action: "approve" })}
+        disabled={busy}
+        className="inline-flex items-center gap-1 text-xs text-risk-low px-1.5 py-0.5 rounded-control hover:bg-hover disabled:opacity-50"
+      >
+        <Check size={12} aria-hidden="true" /> approve
+      </button>
+      <button
+        onClick={() => review.mutate({ id: asset.id, action: "reject" })}
+        disabled={busy}
+        className="inline-flex items-center gap-1 text-xs text-risk-high px-1.5 py-0.5 rounded-control hover:bg-hover disabled:opacity-50"
+      >
+        <X size={12} aria-hidden="true" /> reject
+      </button>
     </div>
   );
 }
@@ -159,7 +209,7 @@ function UseInDraftModal({ asset, onClose }: { asset: Asset; onClose: () => void
 
 export default function Gallery() {
   const { data, isLoading, error } = useQuery({ queryKey: ["assets"], queryFn: api.assets });
-  const [filter, setFilter] = useState<"all" | "qa_pass" | "qa_pending" | "secret_risk" | "used" | "unused">("all");
+  const [filter, setFilter] = useState<"all" | "qa_pass" | "qa_pending" | "secret_risk" | "used" | "unused" | "needs_review" | "approved" | "rejected">("all");
   const [preview, setPreview] = useState<Asset | null>(null);
   const [useInDraft, setUseInDraft] = useState<Asset | null>(null);
 
@@ -176,8 +226,15 @@ export default function Gallery() {
         return all.filter((a) => a.related_drafts.length > 0);
       case "unused":
         return all.filter((a) => a.related_drafts.length === 0);
+      case "needs_review":
+        return all.filter((a) => a.review_status === "pending_review");
+      case "approved":
+        return all.filter((a) => a.review_status === "approved");
+      case "rejected":
+        return all.filter((a) => a.review_status === "rejected");
       default:
-        return all;
+        // rejected/deleted assets hide from the default view immediately (spec: asset lifecycle)
+        return all.filter((a) => !["rejected", "deletion_pending", "deleted"].includes(a.review_status));
     }
   }, [data, filter]);
 
@@ -186,7 +243,7 @@ export default function Gallery() {
   if (!data || data.assets.length === 0)
     return <Empty title="no screenshots yet" hint="capture one with the extension hotkey or devlog snap" />;
 
-  const filters = ["all", "qa_pass", "qa_pending", "secret_risk", "used", "unused"] as const;
+  const filters = ["all", "needs_review", "approved", "qa_pass", "qa_pending", "secret_risk", "used", "unused", "rejected"] as const;
 
   return (
     <div className="space-y-5">
@@ -219,6 +276,7 @@ export default function Gallery() {
                   </span>
                 </div>
                 <QaBadges asset={a} />
+                <ReviewActions asset={a} />
                 <div className="flex items-center justify-between gap-2">
                   {a.related_drafts.length > 0 ? (
                     <div className="text-xs text-faint inline-flex items-center gap-1">

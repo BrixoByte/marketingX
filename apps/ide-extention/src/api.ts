@@ -58,3 +58,42 @@ export async function getProjectStatuses(
   for (const p of data.projects) map[p.project] = p.status;
   return map;
 }
+
+// ---------- review inbox ----------
+import type { Inbox } from "./ui/protocol";
+
+export async function getInbox(auth: Auth): Promise<Inbox | null> {
+  return apiCall<Inbox>(auth, "GET", "/api/review/inbox");
+}
+
+export async function approveDraft(auth: Auth, id: string) {
+  return apiCall(auth, "POST", `/api/drafts/${id}/approve`, {});
+}
+
+export async function rejectDraft(auth: Auth, id: string) {
+  return apiCall(auth, "POST", `/api/drafts/${id}/reject`, {});
+}
+
+export async function unrejectDraft(auth: Auth, id: string) {
+  return apiCall(auth, "POST", `/api/drafts/${id}/unreject`, {});
+}
+
+export async function refineDraft(auth: Auth, id: string, kind: "fact_context" | "style_angle", text: string) {
+  return apiCall(auth, "POST", `/api/drafts/${id}/refine`, { kind, text });
+}
+
+export async function regenerateDraft(auth: Auth, id: string): Promise<{ ok: boolean; cost_usd?: number } | null> {
+  return apiCall(auth, "POST", `/api/drafts/${id}/regenerate`, {});
+}
+
+export async function intentForDraft(auth: Auth, id: string): Promise<{ intent_url: string; post_id: string } | null> {
+  return apiCall(auth, "POST", `/api/drafts/${id}/intent`, {});
+}
+
+export async function reviewAsset(auth: Auth, id: string, action: "approve" | "reject") {
+  return apiCall(auth, "POST", `/api/assets/${id}/review`, { action, source: "extension" });
+}
+
+export async function undoRejectAsset(auth: Auth, id: string) {
+  return apiCall(auth, "POST", `/api/assets/${id}/undo-reject`, {});
+}

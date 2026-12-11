@@ -8,9 +8,9 @@ import { GitWatcher } from "./gitwatch";
 import { SidebarProvider } from "./sidebar/view";
 import { isCaptureAllowed, transition } from "./ui/consentMachine";
 import { captureScreen, secretsVisibleNow, confirmUploadWindow } from "./screenshot";
-import { apiCall } from "./api";
+import { apiCall, getInbox, approveDraft, rejectDraft, unrejectDraft, refineDraft, regenerateDraft, intentForDraft, reviewAsset, undoRejectAsset } from "./api";
 import { promptConsent, promptNote, promptLoginEmail, promptLoginPassword } from "./ui/popups";
-import type { Snapshot } from "./ui/protocol";
+import type { Snapshot, Inbox } from "./ui/protocol";
 import { cfg, projectId, workspaceRoot } from "./config";
 
 let statusBar: vscode.StatusBarItem | undefined;
@@ -25,11 +25,19 @@ export async function activate(context: vscode.ExtensionContext) {
   const queue = new MomentQueue(context.globalStorageUri.fsPath);
 
   let paused = false;
+  let pauseReason: string | null = null;
   let connected = false;
   let email: string | null = null;
   let recentMoments: { type: string; at: string }[] = [];
+  let lastSyncAt: string | null = null;
+  let inbox: Inbox | null = null;
+  let inboxError: string | null = null;
+  const assetUrls = new Map<string, string>();
+  let sidebarVisible = false;
+  let knownReadyIds = new Set<string>();
 
   // ---------- sidebar webview (state rendering only — feedback is native notifications) ----------
+  const extCfg = () => vscode.workspace.getConfiguration("marketingx");
   const snapshot = (): Snapshot => ({
     connected,
     email,
@@ -39,7 +47,76 @@ export async function activate(context: vscode.ExtensionContext) {
     queuePending: queue.pendingCount(),
     filesActive: fileTracker?.peekCount() ?? 0,
     recentMoments,
+    lastSyncAt,
+    authExpired: connected === false && email !== null,
+    pauseReason,
+    inbox,
+    inboxError,
+    keys: {
+      approve: extCfg().get<string>("keys.approve", "a"),
+      reject: extCfg().get<string>("keys.reject", "r"),
+      refine: extCfg().get<string>("keys.refine", "f"),
+      snooze: extCfg().get<string>("keys.snooze", "s"),
+      variant: extCfg().get<string>("keys.variant", "v"),
+    },
+    dashboardUrl: "https://marketingx.pages.dev",
+    assetUrls: Object.fromEntries(assetUrls),
   });
+
+  // ---------- review inbox: visible-only smart polling + batched notifications ----------
+  const quietHoursActive = (): boolean => {
+    const cfgv = extCfg();
+    const start = cfgv.get<number>("quietHoursStart", -1);
+    const end = cfgv.get<number>("quietHoursEnd", -1);
+    if (start < 0 || end < 0) return false;
+    const h = new Date().getHours();
+    return start <= end ? h >= start && h < end : h >= start || h < end;
+  };
+
+  const refreshInbox = async (notify: boolean) => {
+    if (!connected) return;
+    try {
+      const data = await getInbox(auth);
+      if (!data) {
+        inboxError = "offline";
+      } else {
+        inboxError = null;
+        const prevKnown = knownReadyIds;
+        const readyNow = new Set(data.drafts.filter((d) => d.status === "ready").map((d) => d.id));
+        const isFirstLoad = prevKnown.size === 0 && inbox === null;
+        inbox = data;
+        // batched notification: one message no matter how many new ready drafts
+        if (notify && !isFirstLoad && !quietHoursActive()) {
+          const fresh = [...readyNow].filter((id) => !prevKnown.has(id));
+          if (fresh.length > 0) {
+            void vscode.window.showInformationMessage(
+              `marketingX: ${fresh.length} draft${fresh.length > 1 ? "s" : ""} ready for review`,
+              "open inbox"
+            ).then((pick) => {
+              if (pick) sidebar.reveal();
+            });
+          }
+        }
+        knownReadyIds = readyNow;
+        // thumbnails: signed urls for renderable pending assets only (qa passed, no secrets) — max 6
+        const renderable = data.pending_assets.filter((a) => a.qa_at && !a.qa_secrets).slice(0, 6);
+        const wanted = new Set(renderable.map((a) => a.id));
+        for (const key of [...assetUrls.keys()]) if (!wanted.has(key)) assetUrls.delete(key);
+        for (const a of renderable) {
+          if (assetUrls.has(a.id)) continue;
+          void apiCall<{ url: string }>(auth, "GET", `/api/assets/${a.id}/url`).then((res) => {
+            if (res?.url) {
+              assetUrls.set(a.id, res.url);
+              refreshUi();
+            }
+          });
+        }
+      }
+    } catch {
+      inboxError = "fetch failed";
+    }
+    refreshUi();
+  };
 
   // ---------- centered popup flows ----------
   const runSignIn = async () => {
@@ -57,7 +134,10 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.window.showInformationMessage("marketingX: signed in");
     if (permissions.current() === "unknown" && project) void runConsent();
     void queue.flush(auth).then((sent2) => {
-      if (sent2 > 0) vscode.window.showInformationMessage(`marketingX: ${sent2} queued moment(s) synced`);
+      if (sent2 > 0) {
+        lastSyncAt = new Date().toISOString();
+        vscode.window.showInformationMessage(`marketingX: ${sent2} queued moment(s) synced`);
+      }
       refreshUi();
     });
     refreshUi();
@@ -143,6 +223,7 @@ export async function activate(context: vscode.ExtensionContext) {
     onTogglePause: () => {
       if (permissions.current() !== "tracked" && permissions.current() !== "paused") return;
       paused = !paused;
+      pauseReason = paused ? "manual" : null;
       if (paused) {
         vscode.window.showInformationMessage("marketingX: paused — nothing is being captured");
       } else {
@@ -164,7 +245,105 @@ export async function activate(context: vscode.ExtensionContext) {
     onOpenDashboard: () => {
       void vscode.env.openExternal(vscode.Uri.parse("https://marketingx.pages.dev"));
     },
+    onRefreshInbox: () => void refreshInbox(false),
+    onApproveDraft: (id) => {
+      void approveDraft(auth, id).then((res) => {
+        if (res) {
+          vscode.window.showInformationMessage("marketingX: approved — ready to post");
+        } else {
+          vscode.window.showWarningMessage("marketingX: approve failed — offline or server error");
+        }
+        void refreshInbox(false);
+      });
+    },
+    onRejectDraft: (id) => {
+      void rejectDraft(auth, id).then((res) => {
+        if (!res) {
+          vscode.window.showWarningMessage("marketingX: reject failed — offline or server error");
+        } else {
+          // undo snackbar — reverts strictly within the review flow
+          void vscode.window.showInformationMessage("marketingX: draft rejected", "undo").then((pick) => {
+            if (pick === "undo") {
+              void unrejectDraft(auth, id).then(() => void refreshInbox(false));
+            }
+          });
+        }
+        void refreshInbox(false);
+      });
+    },
+    onRefineDraft: (id, kind, text) => {
+      void refineDraft(auth, id, kind, text).then((res) => {
+        if (res) {
+          vscode.window.showInformationMessage("marketingX: refinement saved — hit regenerate to apply");
+        } else {
+          vscode.window.showWarningMessage("marketingX: refinement failed to save");
+        }
+        void refreshInbox(false);
+      });
+    },
+    onRegenerateDraft: (id) => {
+      void vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: "marketingX: regenerating draft…" },
+        async () => {
+          try {
+            const res = await regenerateDraft(auth, id);
+            if (res?.ok) {
+              vscode.window.showInformationMessage(
+                `marketingX: regenerated ($${(res.cost_usd ?? 0).toFixed(4)}) — verifier passed`
+              );
+            } else {
+              vscode.window.showWarningMessage("marketingX: regenerate failed — offline or verifier rejected");
+            }
+          } catch (e) {
+            vscode.window.showWarningMessage(`marketingX: ${(e as Error).message.slice(0, 140)}`);
+          }
+          void refreshInbox(false);
+        }
+      );
+    },
+    onOpenInX: (id) => {
+      void (async () => {
+        try {
+          const res = await intentForDraft(auth, id);
+          if (!res) {
+            vscode.window.showWarningMessage("marketingX: could not build intent — offline or server error");
+            return;
+          }
+          void vscode.env.openExternal(vscode.Uri.parse(res.intent_url));
+          vscode.window.showInformationMessage("marketingX: opened in X — post manually, then mark posted in dashboard");
+          void refreshInbox(false);
+        } catch (e) {
+          // 429 bip cap etc — surface server message
+          vscode.window.showWarningMessage(`marketingX: ${(e as Error).message.slice(0, 140)}`);
+        }
+      })();
+    },
+    onReviewAsset: (id, action) => {
+      void reviewAsset(auth, id, action).then((res) => {
+        if (!res) {
+          vscode.window.showWarningMessage("marketingX: asset review failed");
+        } else if (action === "reject") {
+          void vscode.window.showInformationMessage("marketingX: screenshot rejected — deleted after 24h", "undo").then((pick) => {
+            if (pick === "undo") void undoRejectAsset(auth, id).then(() => void refreshInbox(false));
+          });
+        }
+        void refreshInbox(false);
+      });
+    },
+    onUndoRejectAsset: (id) => {
+      void undoRejectAsset(auth, id).then(() => void refreshInbox(false));
+    },
+    onVisibilityChange: (visible) => {
+      sidebarVisible = visible;
+      if (visible) void refreshInbox(false);
+    },
   });
+
+  // smart polling: only while the sidebar is visible — hidden means zero background traffic
+  const inboxTimer = setInterval(() => {
+    if (sidebarVisible && connected) void refreshInbox(true);
+  }, 45_000);
+  context.subscriptions.push({ dispose: () => clearInterval(inboxTimer) });
 
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider("marketingx.panel", sidebar, {
@@ -220,6 +399,7 @@ export async function activate(context: vscode.ExtensionContext) {
     }
     if (moments.length > 0) {
       const sent = await queue.flush(auth);
+      if (sent > 0) lastSyncAt = new Date().toISOString();
       refreshUi();
       if (sent > 0) console.log(`marketingX: ${sent} moment(s) synced`);
       maybeAutoShot(moments);
@@ -314,6 +494,7 @@ export async function activate(context: vscode.ExtensionContext) {
     if (permissions.current() === "unknown" && project) {
       setTimeout(() => void runConsent(), 3000); // let the editor settle first
     }
+    void refreshInbox(false);
   }
   refreshUi();
 }

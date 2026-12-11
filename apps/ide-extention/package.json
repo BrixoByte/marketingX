@@ -2,7 +2,7 @@
   "name": "marketingx",
   "displayName": "marketingX â€” build-in-public copilot",
   "description": "Tracks real dev activity in permitted projects and turns it into authentic X post drafts. Nothing is captured until you explicitly allow a project.",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "publisher": "marketingx",
   "private": true,
   "license": "MIT",
@@ -92,6 +92,41 @@
           "type": "boolean",
           "default": true,
           "description": "auto-capture a screenshot at milestones (tests green, deploy success, errors resolved)"
+        },
+        "marketingx.keys.approve": {
+          "type": "string",
+          "default": "a",
+          "description": "triage mode key: approve draft"
+        },
+        "marketingx.keys.reject": {
+          "type": "string",
+          "default": "r",
+          "description": "triage mode key: reject draft"
+        },
+        "marketingx.keys.refine": {
+          "type": "string",
+          "default": "f",
+          "description": "triage mode key: open refine input"
+        },
+        "marketingx.keys.snooze": {
+          "type": "string",
+          "default": "s",
+          "description": "triage mode key: snooze draft 20h"
+        },
+        "marketingx.keys.variant": {
+          "type": "string",
+          "default": "v",
+          "description": "triage mode key: switch variant"
+        },
+        "marketingx.quietHoursStart": {
+          "type": "number",
+          "default": -1,
+          "description": "quiet hours start (0-23) — no draft-ready notifications. -1 disables"
+        },
+        "marketingx.quietHoursEnd": {
+          "type": "number",
+          "default": -1,
+          "description": "quiet hours end (0-23). -1 disables"
         }
       }
     },

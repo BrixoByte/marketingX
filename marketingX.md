@@ -1135,24 +1135,24 @@ Honest notes:
 - [x] v3 screenshots: milestone auto-capture + hotkey (ctrl+alt+s) + 5s cancel window + secrets-visible skip (windows-only capture for now)
 - [~] v4 polish: offline queue + pause mode done — settings UI partial (vscode settings only)
 - [x] Backend: tracked_projects migration (0005) + POST /api/assets + understand prompt ko sab moment types sikha diye
-- [ ] UX refactor: sidebar home se primary `write note` input aur persistent `Open Dashboard` button remove karna; capture state + review inbox primary banana
-- [ ] v5 review inbox backend: `GET /api/review/inbox` optimized payload (drafts, variants, badges, attached assets, pending assets, sync counts)
-- [ ] v5 review inbox UI: near-realtime drafts list, variant A/B switcher, source-facts expander, approve/reject/snooze actions
-- [ ] v6 refinement loop UI: contextual `Add missing angle or correction` input sirf selected draft/moment ke andar; `fact_context` vs `style_angle` choice
-- [ ] v6 refinement backend: `POST /api/drafts/:id/refine`, refinement persistence, optional regenerate trigger
-- [ ] v6 regenerate backend: `POST /api/drafts/:id/regenerate` — original facts + refinement constraints se naya variant/draft, verifier pass required
-- [ ] v7 asset lifecycle migration: `assets.review_status`, `reviewed_at`, `deletion_due_at`, `deleted_at`, `review_source` + `refinement_requests` table
-- [ ] v7 asset review endpoints: `POST /api/assets/:id/review` aur `POST /api/assets/:id/undo-reject`; scan-pending/secret-risk signed URLs block
-- [ ] v7 quick screenshots UI: thumbnails, QA state, approve/reject, use-in-draft
-- [ ] v7 deletion worker/cron: rejected assets deletion window ke baad storage se remove; immediate-delete setting optional
-- [ ] v7 dashboard shared state: extension se approve/reject hone par gallery/editor asset state same reflect ho
-- [ ] v8 realtime polish: Supabase Realtime/SSE ya visible-only smart polling; sidebar hidden ho to background refresh off
-- [ ] v8 smart notifications: draft-ready batched alerts, quiet hours/focus mute, raw moments par notification nahi
-- [ ] v8 triage mode: one-card-at-a-time approve/reject/snooze/refine flow + reject undo snackbar
-- [ ] v8 Open-in-X handoff: ready drafts par existing intent-url flow; final Post/Schedule click user
-- [ ] v8 quality guardrails: duplicate warning, cadence chip, type-balance hint, regenerate count/cost warning
-- [ ] v8 keyboard workflow: `A/R/F/S/V` configurable shortcuts
-- [ ] v8 capture health UI: offline queue count, last sync, auth expired, paused reason
+- [x] UX refactor: write note + open dashboard ab chhote footer icons hain; capture state card + review inbox primary surface hai
+- [x] v5 review inbox backend: `GET /api/review/inbox` — drafts+facts+refinement counts+duplicate flags, pending assets, cadence summary
+- [x] v5 review inbox UI: drafts list grouped by candidate, variant A/B switcher, facts expander, approve/reject/snooze (snooze client-side 20h)
+- [x] v6 refinement loop UI: per-draft refine expander with fact_context/style_angle kind switcher + guidance placeholders
+- [x] v6 refinement backend: `POST /api/drafts/:id/refine` — refinement_requests persistence with validation + status flow
+- [x] v6 regenerate backend: `POST /api/drafts/:id/regenerate` — facts+refinements se naya text, verifier pass required (fail=422), cost model_runs mein
+- [x] v7 asset lifecycle migration: 0013 — review_status/reviewed_at/deletion_due_at/deleted_at/review_source + refinement_requests + regenerate stage — RUN PENDING in SQL editor
+- [x] v7 asset review endpoints: review (24h undo window) + undo-reject; signed URLs ab scan-pending/secret-risk/rejected par 403/410 dete hain
+- [x] v7 quick screenshots UI: thumbnails (signed urls, qa-passed only), QA state badges, approve/reject + undo
+- [x] v7 deletion cron: daily purge — rejected assets 24h window ke baad storage se delete + status deleted. immediate-delete setting skipped (24h default enough for single user)
+- [x] v7 dashboard shared state: gallery ab review badges + approve/reject/undo actions dikhati hai; default view se rejected hide — same backend state dono taraf
+- [x] v8 realtime polish: visible-only smart polling (45s) — sidebar hidden = zero background traffic. Realtime/SSE skipped (polling sufficient for single user)
+- [x] v8 smart notifications: batched draft-ready alert (ek notification chahe kitne drafts), quietHoursStart/End settings, moments par koi notification nahi
+- [x] v8 triage mode: one-card-at-a-time + position counter + auto-advance; reject par native undo snackbar (server-side unreject endpoint)
+- [x] v8 Open-in-X handoff: ready drafts par open-in-X button — server intent flow, manual post, 429 BIP cap message surfaces
+- [x] v8 quality guardrails: dupe badge, BIP cadence chip, type-balance hint (3+ same type), regen 2-tap confirm + cost notification + refinement count
+- [x] v8 keyboard workflow: triage mode mein a/r/f/s/v + esc — sab marketingx.keys.* settings se configurable
+- [x] v8 capture health UI: queue count, last sync relative time, auth-expired warning, paused reason — capture card mein
 
 ### Phase 4: Optional (baad mein)
 - [x] Performance v0: /performance page + manual metrics entry modal (migration 0007 — RUN PENDING)

@@ -9,6 +9,15 @@ export type SidebarHandlers = {
   onRequestConsent(): void;
   onRequestNote(): void;
   onOpenDashboard(): void;
+  onRefreshInbox(): void;
+  onApproveDraft(id: string): void;
+  onRejectDraft(id: string): void;
+  onRefineDraft(id: string, kind: "fact_context" | "style_angle", text: string): void;
+  onRegenerateDraft(id: string): void;
+  onOpenInX(id: string): void;
+  onReviewAsset(id: string, action: "approve" | "reject"): void;
+  onUndoRejectAsset(id: string): void;
+  onVisibilityChange(visible: boolean): void;
 };
 
 function nonce(): string {
@@ -62,8 +71,41 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         case "openDashboard":
           this.handlers.onOpenDashboard();
           break;
+        case "refreshInbox":
+          this.handlers.onRefreshInbox();
+          break;
+        case "approveDraft":
+          this.handlers.onApproveDraft(msg.id);
+          break;
+        case "rejectDraft":
+          this.handlers.onRejectDraft(msg.id);
+          break;
+        case "snoozeDraft":
+          // snooze is client-side in the webview — host does not need it
+          break;
+        case "refineDraft":
+          this.handlers.onRefineDraft(msg.id, msg.kind, msg.text);
+          break;
+        case "regenerateDraft":
+          this.handlers.onRegenerateDraft(msg.id);
+          break;
+        case "openInX":
+          this.handlers.onOpenInX(msg.id);
+          break;
+        case "reviewAsset":
+          this.handlers.onReviewAsset(msg.id, msg.action);
+          break;
+        case "undoRejectAsset":
+          this.handlers.onUndoRejectAsset(msg.id);
+          break;
       }
     });
+
+    // smart polling: host polls only while visible
+    webviewView.onDidChangeVisibility(() => {
+      this.handlers.onVisibilityChange(webviewView.visible);
+    });
+    if (webviewView.visible) this.handlers.onVisibilityChange(true);
 
     webviewView.onDidDispose(() => {
       this.view = null;
@@ -95,7 +137,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       `style-src ${webview.cspSource}`,
       `script-src 'nonce-${n}'`,
       `font-src ${webview.cspSource}`,
-      `img-src ${webview.cspSource} data:`,
+      `img-src ${webview.cspSource} data: https:`,
     ].join("; ");
     return `<!DOCTYPE html>
 <html lang="en">

@@ -148,6 +148,10 @@ export const api = {
       })
     ),
   assetUrl: (id: string) => req(`/api/assets/${id}/url`, z.object({ url: z.string() })),
+  reviewAsset: (id: string, action: "approve" | "reject") =>
+    req(`/api/assets/${id}/review`, z.object({ ok: z.boolean() }), { method: "POST", body: JSON.stringify({ action, source: "dashboard" }) }),
+  undoRejectAsset: (id: string) =>
+    req(`/api/assets/${id}/undo-reject`, z.object({ ok: z.boolean() }), { method: "POST", body: "{}" }),
   addMetrics: (postId: string, metrics: Record<string, number>) =>
     req(`/api/posts/${postId}/metrics`, z.object({ ok: z.boolean() }), {
       method: "POST",
@@ -296,6 +300,8 @@ export const api = {
             qa_secrets: z.boolean().nullable().optional(),
             qa_notes: z.string().nullable().optional(),
             qa_at: z.string().nullable().optional(),
+            review_status: z.string().default("pending_review"),
+            deletion_due_at: z.string().nullable().optional(),
             events: EventInfoSchema.nullish(),
             related_drafts: z.array(z.object({ id: z.string(), status: z.string() })).default([]),
           })
